@@ -15,7 +15,12 @@ jobs:
       # The owner's own key. Without it the app is only for testing: later versions could not be installed over it.
       - env: { K: '${{ secrets.ANDROID_KEY }}' }
         run: |
-          if [ -n "$K" ]; then echo "$K" | base64 -d > "$RUNNER_TEMP/key.p12"; export SAGI_KEY_FILE="$RUNNER_TEMP/key.p12" SAGI_KEY_PASS=sagi-android; fi
+          if [ -n "$K" ]; then
+            # Says what is wrong with the key, but never shows it.
+            C=$(printf %s "$K" | tr -d '[:space:]"'"'"); echo "key: ${#K} characters, $(printf %s "$K" | wc -l) line breaks, starts like a key: $([ "${C:0:3}" = MII ] && echo yes || echo no), looks like the PowerShell line: $(case "$K" in *Set-Clipboard*) echo yes;; *) echo no;; esac), other signs inside: $(printf %s "$C" | tr -d 'A-Za-z0-9+/=' | wc -c)"
+            printf %s "$C" | base64 -d > "$RUNNER_TEMP/key.p12" || { echo "The secret ANDROID_KEY is not the key."; exit 1; }
+            export SAGI_KEY_FILE="$RUNNER_TEMP/key.p12" SAGI_KEY_PASS=sagi-android
+          fi
           tests/android.sh; rm -f "$RUNNER_TEMP/key.p12"
       - uses: actions/upload-artifact@v4
         with: { name: Sagi-Android, path: /tmp/apk/Sagi-Android.apk }
