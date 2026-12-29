@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       hey: { description: 'Only the Hey Sagi test: write 1', default: '' }
-      android: { description: 'Android to try on (API number)', default: '33' }
+      android: { description: 'Android to try on (API number)', default: '34' }
 permissions: { contents: read }
 jobs:
   apk:
