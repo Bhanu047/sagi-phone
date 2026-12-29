@@ -46,5 +46,5 @@ jobs:
       - uses: actions/download-artifact@v5
         with: { name: Sagi-Android, path: got }
       - run: |
-          gh release view v$V -R $R > /dev/null 2>&1 || gh release create v$V -R $R --target "$GITHUB_SHA" --title "Sagi for Android $V (test version)" --notes "Open this page on the phone and tap **Sagi-Android.apk**. The guide is on the front page. If Android says that the app conflicts with the installed one, save a backup in Sagi, remove the old app, and install again."
+          gh release view v$V -R $R > /dev/null 2>&1 || gh release create v$V -R $R --target "$GITHUB_SHA" --title "Sagi for Android $V (test version)" --notes "Open this page on the phone and tap **Sagi-Android.apk**. The guide is on the front page. A new version installs over the old one. Only an app from before 29 December 2026 must be removed first."
           gh release upload v$V got/Sagi-Android.apk -R $R --clobber

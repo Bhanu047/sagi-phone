@@ -11,7 +11,7 @@ You need Android 9 or newer, a 64-bit phone with 6 GB of memory or more, and 3 G
 3. Tap **Install**. If Play Protect warns that it does not know the app, tap **More details**, then **Install anyway**.
 4. Open Sagi and press **Download Sagi's AI**. It is 1.3 GB, so use Wi-Fi.
 
-The app does not stop after 7 days. To get a newer version, first save a backup in Sagi's settings. This is still a test version: if Android says that the new file conflicts with the installed app, remove the old app, install the new one, and press **Backup** on the first start. Chats are not in the backup.
+The app does not stop after 7 days. To get a newer version, install the new file over the old one. Your chats and settings stay. Only an app from before 29 December 2026 must be removed first, because it had another key.
 
 ## The same chats on your computer
 
