@@ -190,6 +190,13 @@ public final class Main extends Activity {
 
         @JavascriptInterface public void listen(int id, String lang, int quiet, boolean longer) { ui.post(() -> need(Manifest.permission.RECORD_AUDIO, () -> hear(id, lang, quiet))); }
         @JavascriptInterface public void guard(boolean on, boolean cloud) { ui.post(() -> { if (!on) { unguard(); return; } if (guards) return; need(Manifest.permission.RECORD_AUDIO, () -> { if (!has(Manifest.permission.RECORD_AUDIO)) { nat("guard", 0, "mic"); return; } guards = true; guardBad = 0; watch(cloud); }); }); }
+        // The lesson: one example of how the owner says it. n = 0 forgets the old ones first.
+        @JavascriptInterface public void teach(int id, int n) { ui.post(() -> need(Manifest.permission.RECORD_AUDIO, () -> { if (!has(Manifest.permission.RECORD_AUDIO)) { nat("no", id, "Please allow the microphone for Sagi."); return; } if (n == 0) voice().clear(); teaching = id; if (!guards) { guards = true; guardBad = 0; watch(false); } })); }
+        @JavascriptInterface public void teachStop() { teaching = 0; }
+        @JavascriptInterface public int taught() { return voice().own.size(); }
+        @JavascriptInterface public void untaught() { voice().clear(); }
+        // Is the charger in, and how full is the phone.
+        @JavascriptInterface public String power() { Intent i = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)); if (i == null) return "0 100"; return (i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0 ? 1 : 0) + " " + i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, 100) * 100 / Math.max(1, i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)); }
         // For the test on a phone without sound: behaves as if somebody spoke.
         @JavascriptInterface public void guardTry() { if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) forced = true; }
         @JavascriptInterface public void unlisten() { ui.post(() -> { if (hearing != 0 && ear != null) ear.stopListening(); }); }
@@ -207,31 +214,42 @@ public final class Main extends Activity {
     private void shield() { ui.post(() -> { while (true) try { Looper.loop(); return; } catch (RuntimeException e) { boolean speech = false; for (Throwable t = e; t != null; t = t.getCause()) for (StackTraceElement x : t.getStackTrace()) if (x.getClassName().startsWith("android.speech.SpeechRecognizer")) speech = true; if (!speech) throw e; unguard(); nat("guard", 0, "bad " + e.getClass().getSimpleName()); } }); }
     // One quiet microphone stays on. The speech engine is woken only when somebody speaks, and gets that sound from here. So nothing beeps or switches on and off.
     private volatile Talk said; private volatile boolean forced;
-    private static final class Talk { final java.util.concurrent.LinkedBlockingQueue<byte[]> q = new java.util.concurrent.LinkedBlockingQueue<>(); volatile boolean over; }
+    private static final class Talk { final java.util.concurrent.LinkedBlockingQueue<byte[]> q = new java.util.concurrent.LinkedBlockingQueue<>(); volatile boolean over, own; }
+    private OwnVoice voice; private volatile int teaching; private OwnVoice voice() { if (voice == null) voice = new OwnVoice(new java.io.File(getFilesDir(), "voice.bin")); return voice; }
     private void watch(boolean cloud) {
-        if (!guards) return;
-        if (Build.VERSION.SDK_INT < 33) { guards = false; nat("guard", 0, "old"); return; }
-        if (!cloud && !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) { guards = false; nat("guard", 0, SpeechRecognizer.isRecognitionAvailable(this) ? "cloud" : "none"); return; }
+        if (!guards) return; boolean own = voice().knows() || teaching != 0;
+        if (!own) {
+            if (Build.VERSION.SDK_INT < 33) { guards = false; nat("guard", 0, "old"); return; }
+            if (!cloud && !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) { guards = false; nat("guard", 0, SpeechRecognizer.isRecognitionAvailable(this) ? "cloud" : "none"); return; }
+        }
         int turn = ++guardTurn; Thread t = new Thread(() -> ears(cloud, turn), "ears"); t.setDaemon(true); t.start();
     }
+    /** Can the phone write down words from the sound that is here? */
+    private boolean words(boolean cloud) { return Build.VERSION.SDK_INT >= 33 && (cloud ? SpeechRecognizer.isRecognitionAvailable(this) : SpeechRecognizer.isOnDeviceRecognitionAvailable(this)); }
     private void ears(boolean cloud, int turn) {
-        final int N = 480; android.media.AudioRecord mic = null; // 30 ms
+        final int N = 480; android.media.AudioRecord mic = null; Talk now = null; // 30 ms
         try {
             mic = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(32000, android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)));
             mic.startRecording(); if (mic.getRecordingState() != android.media.AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
-            nat("guard", 0, "on"); java.util.ArrayDeque<byte[]> before = new java.util.ArrayDeque<>(); double floor = 150; int loud = 0, quiet = 0, len = 0; Talk now = null; byte[] b = new byte[N * 2];
+            nat("guard", 0, "on"); final OwnVoice own = voice(); final boolean write = words(cloud); double floor = 120, line = own.line(), peak = 0; int loud = 0, quiet = 0, lit = 0; boolean open = false, asked = false; short[] all = new short[16000 * 9]; int len = 0, sent = 0, looked = 0, woke = -1; byte[] b = new byte[N * 2]; short[] ring = new short[N * 25]; int held = 0;
             while (guards && guardTurn == turn) {
-                int n = mic.read(b, 0, b.length); if (n <= 0) throw new IllegalStateException(); double e = 0; for (int i = 0; i + 1 < n; i += 2) { int v = (short) (b[i] & 255 | b[i + 1] << 8); e += (double) v * v; } e = Math.sqrt(e / (n / 2.0));
-                boolean voice = e > Math.max(220, floor * 2.6); floor += (e - floor) * (e < floor ? .2 : voice ? .0015 : .02); byte[] c = java.util.Arrays.copyOf(b, n);
-                if (now == null) {
-                    before.add(c); if (before.size() > 25) before.poll(); loud = voice ? loud + 1 : Math.max(0, loud - 1);
-                    if ((loud >= 6 || forced) && said == null) { forced = false; now = new Talk(); now.q.addAll(before); before.clear(); said = now; Talk me = now; loud = quiet = len = 0; ui.post(() -> understand(cloud, me)); }
-                } else { now.q.add(c); quiet = voice ? 0 : quiet + 1; if (quiet > 30 || ++len > 260 || now.over) { now.over = true; now = null; } }
+                int n = mic.read(b, 0, b.length) / 2; if (n <= 0) throw new IllegalStateException(); double e = 0; short[] c = new short[n]; for (int i = 0; i < n; i++) { c[i] = (short) (b[i * 2] & 255 | b[i * 2 + 1] << 8); e += (double) c[i] * c[i]; } e = Math.sqrt(e / n);
+                boolean voiced = e > Math.max(90, floor * 2.2); floor += (e - floor) * (e < floor ? .2 : voiced ? .0015 : .02); if (teaching != 0 && ++lit % 4 == 0) nat("level", 0, String.valueOf((int) Math.min(100, e / 25)));
+                if (!open) {
+                    if (held + n > ring.length) { System.arraycopy(ring, held + n - ring.length, ring, 0, ring.length - n); held = ring.length - n; } System.arraycopy(c, 0, ring, held, n); held += n; loud = voiced ? loud + 1 : Math.max(0, loud - 1); if (loud < 5 && !forced) continue;
+                    open = true; System.arraycopy(ring, 0, all, 0, held); len = held; held = loud = quiet = sent = looked = 0; woke = -1; asked = false; peak = 0; if (!own.knows() && teaching == 0 && said == null) { asked = true; now = begin(cloud, false); } forced = false;
+                } else { if (len + n <= all.length) { System.arraycopy(c, 0, all, len, n); len += n; } quiet = voiced ? 0 : quiet + 1; }
+                boolean end = quiet > (teaching != 0 ? 16 : 28) || len + n > all.length; peak = Math.max(peak, e);
+                if (teaching != 0) { if (end) { int[] q = OwnVoice.spoken(all, len); int id = teaching, ms = (q[1] - q[0]) / 16; teaching = 0; if (ms < 420 || ms > 1900) nat("ok", id, "length"); else { float[][] t = OwnVoice.shape(all, q[0], q[1]); double d = own.own.isEmpty() ? 0 : own.match(t)[0]; if (own.own.size() == 1) d = OwnVoice.far(own.own.get(0), t, false)[0]; if (d > .66) nat("ok", id, "other"); else { synchronized (own) { own.own.add(t); } own.save(); line = own.line(); nat("ok", id, "good " + own.own.size()); } } open = false; len = 0; } continue; }
+                // His own way to say it: look at the beginning, again and again, until it fits.
+                if (own.knows() && woke < 0 && !asked && len - looked >= 2400 && (len > 9600 || end) && len < 48000) { looked = len; int[] q = OwnVoice.spoken(all, len); double[] m = own.match(OwnVoice.shape(all, q[0], q[1])); int done = q[0] + (int) m[1]; if (m[0] < line && (done < len - 1600 || end)) { woke = Math.min(len, done); nat("own", 0, String.format(Locale.US, "%.2f", m[0])); if (write && said == null) { sent = Math.max(0, woke - 1200); now = begin(cloud, true); } } else if (m[0] < line + .07 && end && write && said == null) { asked = true; sent = 0; now = begin(cloud, false); } }
+                if (now != null) { double gain = Math.max(1, Math.min(10, 2600 / Math.max(peak, 1))); if (len > sent) { byte[] o = new byte[(len - sent) * 2]; for (int i = sent; i < len; i++) { int v = (int) Math.max(-32000, Math.min(32000, all[i] * gain)); o[(i - sent) * 2] = (byte) v; o[(i - sent) * 2 + 1] = (byte) (v >> 8); } now.q.add(o); sent = len; } }
+                if (end) { if (woke >= 0 && now == null) nat("ownEnd", 0, "[]"); if (now != null) now.over = true; now = null; open = false; len = 0; }
             }
-            if (now != null) now.over = true;
         } catch (Exception e) { if (guards && guardTurn == turn) ui.post(() -> { unguard(); nat("guard", 0, "bad mic"); }); }
-        finally { if (mic != null) try { mic.release(); } catch (Exception ignored) { } }
+        finally { if (now != null) now.over = true; if (mic != null) try { mic.release(); } catch (Exception ignored) { } if (teaching != 0 && guardTurn == turn) { int id = teaching; teaching = 0; nat("ok", id, "stop"); } }
     }
+    private Talk begin(boolean cloud, boolean own) { Talk t = new Talk(); t.own = own; said = t; ui.post(() -> understand(cloud, t)); return t; }
     private void understand(boolean cloud, Talk talk) {
         if (!guards) { talk.over = true; said = null; return; }
         try {
@@ -239,15 +257,15 @@ public final class Main extends Activity {
             Intent how = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5).putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName()).putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(java.util.Arrays.asList("Hey Sagi", "Sagi")))
                 .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0]).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000);
             net.execute(() -> { try (OutputStream o = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) { while (true) { byte[] c = talk.q.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS); if (c != null) o.write(c); else if (talk.over) break; } o.write(new byte[16000]); } catch (Exception ignored) { } });
-            Runnable late = () -> { if (said == talk) { talk.over = true; said = null; drop(); } }; ui.postDelayed(late, 14000);
+            Runnable late = () -> { if (said == talk) { talk.over = true; said = null; drop(); if (talk.own) nat("ownEnd", 0, "[]"); } }; ui.postDelayed(late, 14000);
             me.setRecognitionListener(new RecognitionListener() {
                 private void tell(String ev, Bundle b) { ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (guard == me && said == talk && l != null && !l.isEmpty()) nat(ev, 0, new JSONArray(l).toString()); }
                 private void end() { talk.over = true; ui.removeCallbacks(late); try { pipe[0].close(); } catch (Exception ignored) { } if (said == talk) said = null; }
                 @Override public void onReadyForSpeech(Bundle b) { } @Override public void onBeginningOfSpeech() { } @Override public void onBufferReceived(byte[] b) { } @Override public void onEndOfSpeech() { } @Override public void onEvent(int t, Bundle b) { } @Override public void onRmsChanged(float v) { }
-                @Override public void onPartialResults(Bundle b) { tell("near", b); }
-                @Override public void onResults(Bundle b) { guardBad = 0; tell("nearEnd", b); end(); }
+                @Override public void onPartialResults(Bundle b) { tell(talk.own ? "ownNear" : "near", b); }
+                @Override public void onResults(Bundle b) { guardBad = 0; tell(talk.own ? "ownEnd" : "nearEnd", b); end(); }
                 @Override public void onError(int e) {
-                    if (said != talk) return; end(); if (guard != me || !guards || e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) return;
+                    if (said != talk) return; end(); if (talk.own) nat("ownEnd", 0, "[]"); if (voice().knows() && (e == 12 || e == 13)) { drop(); return; } if (guard != me || !guards || e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) return;
                     if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { unguard(); nat("guard", 0, "mic"); return; }
                     if (e == 12 || e == 13) { if (e == 13) try { me.triggerModelDownload(how); } catch (Exception ignored) { } unguard(); nat("guard", 0, "lang"); return; }
                     drop(); if (++guardBad > 5) { unguard(); nat("guard", 0, "bad " + e); }
