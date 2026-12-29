@@ -2,6 +2,9 @@ name: Android app
 on:
   push: { branches: [main], paths-ignore: ['**.md', 'docs/**'] }
   workflow_dispatch:
+    inputs:
+      hey: { description: 'Only the Hey Sagi test: write 1', default: '' }
+      android: { description: 'Android to try on (API number)', default: '33' }
 permissions: { contents: read }
 jobs:
   apk:
@@ -32,7 +35,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
-      - run: tests/android.sh test
+      - env: { ONLY_HEY: '${{ inputs.hey }}', ANDROID_TRY: '${{ inputs.android }}' }
+        run: tests/android.sh test
   # Every version that passed the test on a real Android can be downloaded, without an account.
   publish:
     needs: [apk, test]
