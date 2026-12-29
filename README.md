@@ -13,12 +13,12 @@ This is a test version. It needs Android 9 or newer and a 64-bit phone.
 - **Any computer by Bluetooth:** the phone is a keyboard and mouse. Nothing to install on the computer. On a company laptop, ask IT first
 - **Your own computer with [Sagi AI](https://github.com/Bhanu047/sagi-ai):** over your Wi-Fi, with your real list of apps
 - **A sign for your desk:** Free, Busy, In a meeting, On a call, Away, At lunch or Gone for today
-- **While you are away:** colleagues can leave a note, and a PIN can lock the keys
+- **While you are away:** colleagues can leave a note, and a PIN can lock the keys. You choose with which signs
 - **Your day:** one thing for today, focus and breaks, to-do, notes, weather, news and your week as a chart
 - **Your own keys:** names, pictures, colors, folders, and several steps in one key
-- **"Hey Sagi":** off until you turn it on. It has not been tested with many voices yet
+- **"Hey Sagi":** off until you turn it on. Teach it your own voice in four tries. It has not been tested with many voices yet
 - **An AI inside the phone:** Qwen, for talking and questions. It is a separate download of 1.3 GB. The keys work without it
-- **12 looks:** Sagi in 3D, Buddy, Face, Flip board, Robot, Cat, Dog, Jelly, Astro, Ghost, Dots and Mercury
+- **16 looks:** Sagi in 3D, Buddy, Face, Flip board, Robot, Cat, Dog, Jelly, Astro, Ghost, Dots, Mercury, Owl, Panda, Planet and Plant
 
 ![Some of the looks](docs/deck-looks.webp)
 

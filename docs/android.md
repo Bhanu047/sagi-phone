@@ -33,7 +33,7 @@ Left alone, Sagi is a face. Touched, it is your control deck.
 1. Open Sagi. It asks for your name and town, your computer, and how it should look. You can skip everything.
 2. Put the phone on a stand, upright or sideways, and plug it in.
 
-**Twelve looks:** Sagi, Buddy, Face, Flip board, Robot, Cat, Dog, Jelly, Astro, Ghost, Dots and Mercury. Tap the two squares to change. They follow your finger, are glad when you stroke them, and feel every key. There you also choose when the face comes back: after 30 seconds, 1 minute, 5 minutes or never.
+**Sixteen looks:** Sagi, Buddy, Face, Flip board, Robot, Cat, Dog, Jelly, Astro, Ghost, Dots, Mercury, Owl, Panda, Planet and Plant. Tap the two squares to change. They follow your finger, are glad when you stroke them, and feel every key. There you also choose when the face comes back: after 30 seconds, 1 minute, 5 minutes or never.
 
 ### Any computer by Bluetooth: nothing to install
 
@@ -101,8 +101,8 @@ It does not speak by itself. "Talk" and free questions need Sagi's AI; the rest 
 - **Sagi in 3D:** press the two squares, then choose **Sagi**.
 - **Status:** each sign has its own animation. In a meeting or a call it shows for how long.
 - **Notes from visitors:** while your sign says Busy, In a meeting, On a call, Away, At lunch or Gone for today, a colleague can press **Leave a note**. You see it when you come back.
-- **PIN:** in the settings, under **On my desk**, press **Lock the keys while I am away**. The keys are locked while the sign says Away, At lunch or Gone for today.
-- **"Hey Sagi":** turn it on in the settings, under **Voice**. It works while Sagi is on the screen. Say "Hey Sagi, open Teams" or "Hey Sagi, my day".
+- **PIN:** in the settings, under **On my desk**, press **Lock the keys while I am away**. The keys are locked while the sign says Away, At lunch or Gone for today. Open it again to choose other signs, such as Busy or In a meeting.
+- **"Hey Sagi":** turn it on in the settings, under **Voice**. It works while Sagi is on the screen. Say "Hey Sagi, open Teams" or "Hey Sagi, my day". If it does not hear you well, press **Teach me your voice** there and say "Hey Sagi" four times. Your voice stays on the phone.
 - **My week:** press **Focus**, then **My week**.
 - **Ready phrases:** with Bluetooth, press **Computer**, then **Type**, and tap a phrase.
 - **Backup:** in the settings, under **On my desk**. The file goes to Downloads, so it is still there after a new install. On the first start press **Backup** to bring it back.
