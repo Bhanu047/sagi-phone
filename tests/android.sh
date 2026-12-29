@@ -1,8 +1,8 @@
 #!/bin/bash
 # Builds the Android app, tries it in a pretend phone with the real Qwen, and makes the install file. Runs on Linux (GitHub).
-set -euo pipefail; cd "$(dirname "$0")/../android"; ENGINE=b12939
+set -euo pipefail; cd "$(dirname "$0")/../android"; ENGINE=b12939; PC_SAGI=973ccf6cb1662a26bba80d7ce3b7504664f1316a
 [ -d app/src/main/cpp/llama.cpp ] || git clone -q --depth 1 --branch $ENGINE https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
-sh make-assets.sh; T=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $T/sdkmanager --licenses > /dev/null 2>&1 || true; timeout 600 $T/sdkmanager 'cmake;3.31.6' > /dev/null 2>&1 < /dev/null; ls $ANDROID_HOME/cmake
+T=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $T/sdkmanager --licenses > /dev/null 2>&1 || true; timeout 600 $T/sdkmanager 'cmake;3.31.6' > /dev/null 2>&1 < /dev/null; ls $ANDROID_HOME/cmake
 [ -x gradlew ] || (mkdir -p /tmp/w && cd /tmp/w && touch settings.gradle && gradle -q wrapper --gradle-version 8.14.3 && cp -R gradlew gradle "$OLDPWD/")
 g() { ./gradlew -q --console=plain "$@" > /tmp/g.log 2>&1 || { grep -vE "^warning|^\s*$" /tmp/g.log | grep -nE "error|Error|FAILED|What went|> " | sed -n 1,50p; tail -30 /tmp/g.log; exit 1; }; }
 if [ "${1:-}" = test ]; then
@@ -12,7 +12,7 @@ if [ "${1:-}" = test ]; then
   export PATH=$ANDROID_HOME/platform-tools:$PATH; timeout 300 adb wait-for-device || { tail -40 /tmp/emu.log; exit 1; }; for i in $(seq 100); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done; echo "phone started $(date +%T)"; sleep 8
   adb shell pm disable-user --user 0 com.android.vending > /dev/null 2>&1 || true; timeout 300 adb install -g app/build/outputs/apk/debug/app-debug.apk; adb logcat -c; for a in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $a 0; done; which convert > /dev/null || sudo apt-get install -y -q imagemagick > /dev/null 2>&1
   # Sagi on a computer, with one chat and one task to share. The pretend phone reaches it at 127.0.0.1.
-  P=/tmp/pc; rm -rf $P; mkdir -p $P/home; cp -R ../www $P/www; (cd ../helper && go build -o $P/sagi-helper .); K=android_test_key_1234567
+  P=/tmp/pc; rm -rf $P /tmp/pcsagi; mkdir -p $P/home /tmp/pcsagi; (cd /tmp/pcsagi && git init -q && git fetch -q --depth 1 https://github.com/Bhanu047/sagi-ai $PC_SAGI && git checkout -q FETCH_HEAD); cp -R /tmp/pcsagi/www $P/www; (cd /tmp/pcsagi/helper && go build -o $P/sagi-helper .); K=android_test_key_1234567
   echo 'localStorage.setItem("sagi.settings",JSON.stringify({name:"Bhanu",phone:"'$K'",phoneOn:true,tasks:[{id:"pctask1",text:"Task from the PC",due:0,done:false}]}));localStorage.setItem("sagi.chat.pcchat1",JSON.stringify({id:"pcchat1",title:"Chat from the PC",t:Date.now(),m:[{r:"user",c:"hello PC"},{r:"assistant",c:"Hi Bhanu"}]}));setTimeout(()=>location="/",500)' > $P/www/seed.js; echo '<script src="/seed.js"></script>' > $P/www/seed.html
   (cd $P && HOME=$P/home SAGI_NO_OPEN=1 ./sagi-helper -no-window > helper.log 2>&1 &) ; sleep 2; (google-chrome --headless=new --no-first-run --no-sandbox --user-data-dir=$P/chrome --remote-debugging-port=9333 http://localhost:8765/seed.html > $P/chrome.log 2>&1 &); sleep 8; adb reverse tcp:8766 tcp:8766
   adb shell am start -W -n com.bhanuvejendla.sagi/.Main | grep -E "Status|TotalTime"; sleep 6; for i in 1 2 3; do adb shell pidof com.bhanuvejendla.sagi > /dev/null && break; echo "started again"; adb logcat -d -t 400 | grep -iE "died|killing|fatal|sagi.*(exit|crash)" | tail -8; sleep 15; adb shell am start -W -n com.bhanuvejendla.sagi/.Main > /dev/null; sleep 8; done

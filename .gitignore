@@ -1,35 +1,13 @@
-# Large voice and AI files. install.ps1 downloads them.
-voice/*.onnx
-voice/small-tokens.txt
-speak/model.onnx
-speak/voices.bin
-*.part
-
-# Private data that Sagi makes on your PC
+# Private
 data/
-reminders.json
+*.p12
+*.keystore
 Sagi backup*.json
-
-# Built on your PC
-/Sagi.exe
-/Microsoft.Web.WebView2.*.dll
-/WebView2Loader.dll
-window-data/
-mail.json
-sagi-new-*
-calendar.json
-calendar.on
-voice/*-tokens.txt
-speak/te.onnx
-voice/*.part
-speak/*.part
-mac/SagiWindow
-ios/Frameworks/
-ios/Sagi.xcodeproj/
-ios/Sagi/Info.plist
-ios/Extra/
+# Built
 android/app/src/main/cpp/llama.cpp/
 android/.gradle/
 android/app/build/
 android/app/.cxx/
-glasses/node_modules/
+android/gradlew
+android/gradlew.bat
+android/gradle/

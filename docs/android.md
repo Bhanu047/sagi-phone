@@ -6,12 +6,12 @@ You need Android 9 or newer, a 64-bit phone with 6 GB of memory or more, and 3 G
 
 ## Put it on your phone (free, no computer needed)
 
-1. On the phone, open the [Android release](https://github.com/Bhanu047/sagi-ai/releases/tag/android-1.00) and tap **Sagi-Android.apk**.
+1. On the phone, open the [download page](https://github.com/Bhanu047/sagi-phone/releases) and tap **Sagi-Android.apk**.
 2. Open the downloaded file. Android asks if this source may install apps: allow it for your browser.
 3. Tap **Install**. If Play Protect warns that it does not know the app, tap **More details**, then **Install anyway**.
 4. Open Sagi and press **Download Sagi's AI**. It is 1.3 GB, so use Wi-Fi.
 
-The app does not stop after 7 days. To get a newer version, install the new file over the old one. Your chats stay.
+The app does not stop after 7 days. To get a newer version, first save a backup in Sagi's settings. This is still a test version: if Android says that the new file conflicts with the installed app, remove the old app, install the new one, and press **Backup** on the first start. Chats are not in the backup.
 
 ## The same chats on your computer
 
@@ -33,7 +33,7 @@ Left alone, Sagi is a face. Touched, it is your control deck.
 1. Open Sagi. It asks for your name and town, your computer, and how it should look. You can skip everything.
 2. Put the phone on a stand, upright or sideways, and plug it in.
 
-**Eleven looks:** Buddy, Face, Flip board, Robot, Cat, Dog, Jelly, Astro, Ghost, Dots and Mercury. Tap the two squares to change. They follow your finger, are glad when you stroke them, and feel every key. There you also choose when the face comes back: after 30 seconds, 1 minute, 5 minutes or never.
+**Twelve looks:** Sagi, Buddy, Face, Flip board, Robot, Cat, Dog, Jelly, Astro, Ghost, Dots and Mercury. Tap the two squares to change. They follow your finger, are glad when you stroke them, and feel every key. There you also choose when the face comes back: after 30 seconds, 1 minute, 5 minutes or never.
 
 ### Any computer by Bluetooth: nothing to install
 
