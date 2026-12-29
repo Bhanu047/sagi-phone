@@ -61,7 +61,7 @@ public final class Main extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile Hands hands;
     private final ExecutorService net = Executors.newCachedThreadPool();
-    private WebView web; private SpeechRecognizer ear, guard; private boolean guards; private int guardBad, picking; private TextToSpeech mouth; private boolean mouthOk, up; private int hearing, saying; private PermissionRequest camera; private Runnable afterAsk;
+    private WebView web; private SpeechRecognizer ear, guard; private volatile boolean guards; private volatile int guardTurn; private int guardBad, picking; private TextToSpeech mouth; private boolean mouthOk, up; private int hearing, saying; private PermissionRequest camera; private Runnable afterAsk;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); shield();
@@ -190,6 +190,8 @@ public final class Main extends Activity {
 
         @JavascriptInterface public void listen(int id, String lang, int quiet, boolean longer) { ui.post(() -> need(Manifest.permission.RECORD_AUDIO, () -> hear(id, lang, quiet))); }
         @JavascriptInterface public void guard(boolean on, boolean cloud) { ui.post(() -> { if (!on) { unguard(); return; } if (guards) return; need(Manifest.permission.RECORD_AUDIO, () -> { if (!has(Manifest.permission.RECORD_AUDIO)) { nat("guard", 0, "mic"); return; } guards = true; guardBad = 0; watch(cloud); }); }); }
+        // For the test on a phone without sound: behaves as if somebody spoke.
+        @JavascriptInterface public void guardTry() { if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) forced = true; }
         @JavascriptInterface public void unlisten() { ui.post(() -> { if (hearing != 0 && ear != null) ear.stopListening(); }); }
 
         @JavascriptInterface public String voices() { JSONArray l = new JSONArray(); try { List<Voice> v = new ArrayList<>(mouth.getVoices()); v.removeIf(x -> !"en".equals(x.getLocale().getLanguage()) || x.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)); v.sort((a, b) -> b.getQuality() != a.getQuality() ? b.getQuality() - a.getQuality() : a.getName().compareTo(b.getName())); int n = 0; for (Voice x : v) if (n < 24) l.put(new JSONObject().put("id", x.getName()).put("name", x.getLocale().getDisplayCountry(Locale.US) + " " + ++n + (x.isNetworkConnectionRequired() ? " (online)" : ""))); } catch (Exception ignored) { } return l.toString(); }
@@ -198,31 +200,61 @@ public final class Main extends Activity {
     }
 
     // ---- waiting for "Hey Sagi". It hears on this phone. Only when the owner agrees does it use the online ear of the phone.
-    private void unguard() { guards = false; drop(); }
+    private void unguard() { guards = false; guardTurn++; Talk t = said; said = null; if (t != null) t.over = true; drop(); }
     // The speech engine still has messages waiting when it is told to stop. Destroying it at once made the whole app stop on some phones.
     private void drop() { SpeechRecognizer old = guard; guard = null; if (old == null) return; try { old.cancel(); } catch (Exception ignored) { } ui.postDelayed(() -> { try { old.destroy(); } catch (Exception ignored) { } }, 4000); }
     // Errors inside the phone's own speech engine arrive on the main thread. They may end the listening, never the app.
     private void shield() { ui.post(() -> { while (true) try { Looper.loop(); return; } catch (RuntimeException e) { boolean speech = false; for (Throwable t = e; t != null; t = t.getCause()) for (StackTraceElement x : t.getStackTrace()) if (x.getClassName().startsWith("android.speech.SpeechRecognizer")) speech = true; if (!speech) throw e; unguard(); nat("guard", 0, "bad " + e.getClass().getSimpleName()); } }); }
+    // One quiet microphone stays on. The speech engine is woken only when somebody speaks, and gets that sound from here. So nothing beeps or switches on and off.
+    private volatile Talk said; private volatile boolean forced;
+    private static final class Talk { final java.util.concurrent.LinkedBlockingQueue<byte[]> q = new java.util.concurrent.LinkedBlockingQueue<>(); volatile boolean over; }
     private void watch(boolean cloud) {
-        if (!guards) return; boolean here = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
-        if (!here && !cloud) { guards = false; nat("guard", 0, SpeechRecognizer.isRecognitionAvailable(this) ? "cloud" : "none"); return; }
-        if (guard == null) try { guard = here && !cloud ? SpeechRecognizer.createOnDeviceSpeechRecognizer(this) : SpeechRecognizer.createSpeechRecognizer(this); } catch (RuntimeException e) { guards = false; nat("guard", 0, "none"); return; } SpeechRecognizer me = guard;
-        Intent how = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5).putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-        if (Build.VERSION.SDK_INT >= 33) how.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(java.util.Arrays.asList("Hey Sagi", "Sagi")));
-        me.setRecognitionListener(new RecognitionListener() {
-            private void tell(String ev, Bundle b) { ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (guard == me && l != null && !l.isEmpty()) nat(ev, 0, new JSONArray(l).toString()); }
-            private void again(int ms) { ui.postDelayed(() -> { if (guards && guard == me) watch(cloud); }, ms); }
-            @Override public void onReadyForSpeech(Bundle b) { if (guard == me) { guardBad = 0; nat("guard", 0, "on"); } } @Override public void onBeginningOfSpeech() { } @Override public void onBufferReceived(byte[] b) { } @Override public void onEndOfSpeech() { } @Override public void onEvent(int t, Bundle b) { } @Override public void onRmsChanged(float v) { }
-            @Override public void onPartialResults(Bundle b) { tell("near", b); }
-            @Override public void onResults(Bundle b) { tell("nearEnd", b); again(120); }
-            @Override public void onError(int e) {
-                if (guard != me || !guards) return; if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { again(120); return; }
-                if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { unguard(); nat("guard", 0, "mic"); return; }
-                if (e == 12 || e == 13) { if (e == 13 && Build.VERSION.SDK_INT >= 33) try { me.triggerModelDownload(how); } catch (Exception ignored) { } unguard(); nat("guard", 0, "lang"); return; }
-                if (++guardBad > 8) { unguard(); nat("guard", 0, "bad " + e); return; } drop(); ui.postDelayed(() -> { if (guards && guard == null) watch(cloud); }, 700L * guardBad);
+        if (!guards) return;
+        if (Build.VERSION.SDK_INT < 33) { guards = false; nat("guard", 0, "old"); return; }
+        if (!cloud && !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) { guards = false; nat("guard", 0, SpeechRecognizer.isRecognitionAvailable(this) ? "cloud" : "none"); return; }
+        int turn = ++guardTurn; Thread t = new Thread(() -> ears(cloud, turn), "ears"); t.setDaemon(true); t.start();
+    }
+    private void ears(boolean cloud, int turn) {
+        final int N = 480; android.media.AudioRecord mic = null; // 30 ms
+        try {
+            mic = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(32000, android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)));
+            mic.startRecording(); if (mic.getRecordingState() != android.media.AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
+            nat("guard", 0, "on"); java.util.ArrayDeque<byte[]> before = new java.util.ArrayDeque<>(); double floor = 150; int loud = 0, quiet = 0, len = 0; Talk now = null; byte[] b = new byte[N * 2];
+            while (guards && guardTurn == turn) {
+                int n = mic.read(b, 0, b.length); if (n <= 0) throw new IllegalStateException(); double e = 0; for (int i = 0; i + 1 < n; i += 2) { int v = (short) (b[i] & 255 | b[i + 1] << 8); e += (double) v * v; } e = Math.sqrt(e / (n / 2.0));
+                boolean voice = e > Math.max(220, floor * 2.6); floor += (e - floor) * (e < floor ? .2 : voice ? .0015 : .02); byte[] c = java.util.Arrays.copyOf(b, n);
+                if (now == null) {
+                    before.add(c); if (before.size() > 25) before.poll(); loud = voice ? loud + 1 : Math.max(0, loud - 1);
+                    if ((loud >= 6 || forced) && said == null) { forced = false; now = new Talk(); now.q.addAll(before); before.clear(); said = now; Talk me = now; loud = quiet = len = 0; ui.post(() -> understand(cloud, me)); }
+                } else { now.q.add(c); quiet = voice ? 0 : quiet + 1; if (quiet > 30 || ++len > 260 || now.over) { now.over = true; now = null; } }
             }
-        });
-        try { me.startListening(how); } catch (Exception e) { unguard(); nat("guard", 0, "bad"); }
+            if (now != null) now.over = true;
+        } catch (Exception e) { if (guards && guardTurn == turn) ui.post(() -> { unguard(); nat("guard", 0, "bad mic"); }); }
+        finally { if (mic != null) try { mic.release(); } catch (Exception ignored) { } }
+    }
+    private void understand(boolean cloud, Talk talk) {
+        if (!guards) { talk.over = true; said = null; return; }
+        try {
+            if (guard == null) guard = cloud ? SpeechRecognizer.createSpeechRecognizer(this) : SpeechRecognizer.createOnDeviceSpeechRecognizer(this); SpeechRecognizer me = guard; android.os.ParcelFileDescriptor[] pipe = android.os.ParcelFileDescriptor.createPipe();
+            Intent how = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5).putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName()).putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(java.util.Arrays.asList("Hey Sagi", "Sagi")))
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0]).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT).putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, 16000);
+            net.execute(() -> { try (OutputStream o = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) { while (true) { byte[] c = talk.q.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS); if (c != null) o.write(c); else if (talk.over) break; } o.write(new byte[16000]); } catch (Exception ignored) { } });
+            Runnable late = () -> { if (said == talk) { talk.over = true; said = null; drop(); } }; ui.postDelayed(late, 14000);
+            me.setRecognitionListener(new RecognitionListener() {
+                private void tell(String ev, Bundle b) { ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (guard == me && said == talk && l != null && !l.isEmpty()) nat(ev, 0, new JSONArray(l).toString()); }
+                private void end() { talk.over = true; ui.removeCallbacks(late); try { pipe[0].close(); } catch (Exception ignored) { } if (said == talk) said = null; }
+                @Override public void onReadyForSpeech(Bundle b) { } @Override public void onBeginningOfSpeech() { } @Override public void onBufferReceived(byte[] b) { } @Override public void onEndOfSpeech() { } @Override public void onEvent(int t, Bundle b) { } @Override public void onRmsChanged(float v) { }
+                @Override public void onPartialResults(Bundle b) { tell("near", b); }
+                @Override public void onResults(Bundle b) { guardBad = 0; tell("nearEnd", b); end(); }
+                @Override public void onError(int e) {
+                    if (said != talk) return; end(); if (guard != me || !guards || e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) return;
+                    if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { unguard(); nat("guard", 0, "mic"); return; }
+                    if (e == 12 || e == 13) { if (e == 13) try { me.triggerModelDownload(how); } catch (Exception ignored) { } unguard(); nat("guard", 0, "lang"); return; }
+                    drop(); if (++guardBad > 5) { unguard(); nat("guard", 0, "bad " + e); }
+                }
+            });
+            me.startListening(how);
+        } catch (Exception e) { talk.over = true; said = null; unguard(); nat("guard", 0, "bad start"); }
     }
 
     // ---- listening and speaking, with what Android already has
