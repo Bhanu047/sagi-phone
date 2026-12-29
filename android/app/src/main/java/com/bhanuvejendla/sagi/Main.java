@@ -64,7 +64,7 @@ public final class Main extends Activity {
     private WebView web; private SpeechRecognizer ear, guard; private boolean guards; private int guardBad, picking; private TextToSpeech mouth; private boolean mouthOk, up; private int hearing, saying; private PermissionRequest camera; private Runnable afterAsk;
 
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b);
+        super.onCreate(b); shield();
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         WindowManager.LayoutParams wide = getWindow().getAttributes(); wide.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; getWindow().setAttributes(wide); // up to the camera hole; edges() keeps clear of it
         web = new WebView(this); web.setBackgroundColor(getColor(R.color.paper)); web.getSettings().setJavaScriptEnabled(true); web.getSettings().setMediaPlaybackRequiresUserGesture(false); web.getSettings().setAllowFileAccess(false); web.getSettings().setAllowContentAccess(false);
@@ -198,11 +198,15 @@ public final class Main extends Activity {
     }
 
     // ---- waiting for "Hey Sagi". It hears on this phone. Only when the owner agrees does it use the online ear of the phone.
-    private void unguard() { guards = false; if (guard != null) { try { guard.destroy(); } catch (Exception ignored) { } guard = null; } }
+    private void unguard() { guards = false; drop(); }
+    // The speech engine still has messages waiting when it is told to stop. Destroying it at once made the whole app stop on some phones.
+    private void drop() { SpeechRecognizer old = guard; guard = null; if (old == null) return; try { old.cancel(); } catch (Exception ignored) { } ui.postDelayed(() -> { try { old.destroy(); } catch (Exception ignored) { } }, 4000); }
+    // Errors inside the phone's own speech engine arrive on the main thread. They may end the listening, never the app.
+    private void shield() { ui.post(() -> { while (true) try { Looper.loop(); return; } catch (RuntimeException e) { boolean speech = false; for (Throwable t = e; t != null; t = t.getCause()) for (StackTraceElement x : t.getStackTrace()) if (x.getClassName().startsWith("android.speech.SpeechRecognizer")) speech = true; if (!speech) throw e; unguard(); nat("guard", 0, "bad " + e.getClass().getSimpleName()); } }); }
     private void watch(boolean cloud) {
         if (!guards) return; boolean here = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
         if (!here && !cloud) { guards = false; nat("guard", 0, SpeechRecognizer.isRecognitionAvailable(this) ? "cloud" : "none"); return; }
-        if (guard == null) guard = here && !cloud ? SpeechRecognizer.createOnDeviceSpeechRecognizer(this) : SpeechRecognizer.createSpeechRecognizer(this); SpeechRecognizer me = guard;
+        if (guard == null) try { guard = here && !cloud ? SpeechRecognizer.createOnDeviceSpeechRecognizer(this) : SpeechRecognizer.createSpeechRecognizer(this); } catch (RuntimeException e) { guards = false; nat("guard", 0, "none"); return; } SpeechRecognizer me = guard;
         Intent how = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5).putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         if (Build.VERSION.SDK_INT >= 33) how.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, new ArrayList<>(java.util.Arrays.asList("Hey Sagi", "Sagi")));
         me.setRecognitionListener(new RecognitionListener() {
@@ -215,7 +219,7 @@ public final class Main extends Activity {
                 if (guard != me || !guards) return; if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { again(120); return; }
                 if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { unguard(); nat("guard", 0, "mic"); return; }
                 if (e == 12 || e == 13) { if (e == 13 && Build.VERSION.SDK_INT >= 33) try { me.triggerModelDownload(how); } catch (Exception ignored) { } unguard(); nat("guard", 0, "lang"); return; }
-                if (++guardBad > 8) { unguard(); nat("guard", 0, "bad " + e); return; } try { me.destroy(); } catch (Exception ignored) { } guard = null; ui.postDelayed(() -> { if (guards && guard == null) watch(cloud); }, 700L * guardBad);
+                if (++guardBad > 8) { unguard(); nat("guard", 0, "bad " + e); return; } drop(); ui.postDelayed(() -> { if (guards && guard == null) watch(cloud); }, 700L * guardBad);
             }
         });
         try { me.startListening(how); } catch (Exception e) { unguard(); nat("guard", 0, "bad"); }
