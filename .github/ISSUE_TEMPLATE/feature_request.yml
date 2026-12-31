@@ -1,0 +1,39 @@
+name: Feature
+description: Something the phone should do
+title: "[Feature] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need
+      description: The job you are trying to get done, not the design.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Bluetooth keys
+        - Desk sign
+        - Looks
+        - Hey Sagi
+        - On-device AI
+        - Link to Sagi AI
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+      description: What you do today instead, and how often.
+    validations:
+      required: true
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before you submit
+      options:
+        - label: This request has no pairing codes, PINs, or private notes
+          required: true
