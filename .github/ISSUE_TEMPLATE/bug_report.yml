@@ -1,0 +1,31 @@
+name: Bug
+description: Something broke on the phone
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Bluetooth keys
+        - Desk sign
+        - Looks
+        - Hey Sagi
+        - On-device AI
+        - Link to Sagi AI
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Do not paste pairing codes, PINs, or notes left on the desk sign.
+    validations:
+      required: true
