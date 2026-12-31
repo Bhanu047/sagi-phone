@@ -1,12 +1,16 @@
 name: Bug
 description: Something broke on the phone
 title: "[Bug] "
-labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste pairing codes, PINs, or notes left on the desk sign.
   - type: input
     id: phone
     attributes:
       label: Phone and Android version
+      placeholder: Pixel 4a, Android 13
     validations:
       required: true
   - type: dropdown
@@ -23,9 +27,38 @@ body:
     validations:
       required: true
   - type: textarea
-    id: what
+    id: steps
     attributes:
-      label: What happened
-      description: Do not paste pairing codes, PINs, or notes left on the desk sign.
+      label: Steps
+      description: What you did, in order.
     validations:
       required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often
+      options:
+        - Every time
+        - Sometimes
+        - Once
+    validations:
+      required: true
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Before you submit
+      options:
+        - label: This report has no pairing codes, PINs, or private notes
+          required: true
