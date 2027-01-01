@@ -115,8 +115,8 @@ public final class Main extends Activity {
     @Override protected void onDestroy() { if (hands != null) hands.close(); if (ear != null) ear.destroy(); mouth.shutdown(); WebView w = web; web = null; w.destroy(); super.onDestroy(); }
 
     private static final java.util.Set<String> SITES = new java.util.HashSet<>(java.util.Arrays.asList("news.google.com", "en.wikipedia.org", "api.open-meteo.com", "geocoding-api.open-meteo.com"));
-    private static final String AT_HOME = "http://(10|127|192\\.168|172\\.(1[6-9]|2\\d|3[01])|100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))(\\.\\d{1,3}){1,3}:\\d{2,5}/p/(send|read)";
-    private static String read(HttpURLConnection c) throws java.io.IOException { try (InputStream in = c.getInputStream()) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n; while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > 8_000_000) throw new java.io.IOException("too long"); } return o.toString("UTF-8"); } }
+    private static String read(HttpURLConnection c) throws java.io.IOException { try (InputStream in = c.getInputStream()) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n; while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > 8_000_000) throw new java.io.IOException("too long"); } return o.toString("UTF-8"); }
+    }
 
     /** What the pages can ask for. Only the pages inside the app are ever shown, so nobody else can call this. */
     private final class Phone {
@@ -156,7 +156,7 @@ public final class Main extends Activity {
             if (!me.isEmpty() && !"ok".equals(s)) { String base = me.substring(0, me.lastIndexOf('.') + 1); ExecutorService many = Executors.newFixedThreadPool(48); List<java.util.concurrent.Future<String>> l = new ArrayList<>(); for (int i = 1; i < 255; i++) { String h = base + i; if (h.equals(me)) continue; l.add(many.submit(() -> "ok".equals(knock(h, port, 700)) && sagi(h, port) ? h : "")); } for (java.util.concurrent.Future<String> f : l) { String h = f.get(); if (!h.isEmpty()) found.put(h); } many.shutdown(); }
             o.put("found", found); nat("ok", id, o.toString()); } catch (Exception e) { nat("no", id, String.valueOf(e.getMessage())); } }); }
         private String knock(String h, int p, int ms) { try (java.net.Socket s = new java.net.Socket()) { s.connect(new java.net.InetSocketAddress(h, p), ms); return "ok"; } catch (java.net.ConnectException e) { return "refused"; } catch (java.net.SocketTimeoutException e) { return "silent"; } catch (Exception e) { return "away"; } }
-        private boolean sagi(String h, int p) { try { HttpURLConnection c = (HttpURLConnection) new URL("http://" + h + ":" + p + "/").openConnection(); c.setConnectTimeout(1500); c.setReadTimeout(2500); c.setInstanceFollowRedirects(false); try (InputStream in = c.getInputStream()) { byte[] b = new byte[4096]; int n = 0, k; while (n < b.length && (k = in.read(b, n, b.length - n)) > 0) n += k; return new String(b, 0, n, StandardCharsets.UTF_8).contains("Sagi"); } finally { c.disconnect(); } } catch (Exception e) { return false; } }
+        private boolean sagi(String h, int p) { try { return Lan.http(h, p, "GET", "/", null, null, 2500)[1].contains("Sagi"); } catch (Exception e) { return false; } }
         // Keys of the desk companion: music, volume, and a way out to the settings of the phone.
         @JavascriptInterface public void media(int key) { if (key != 85 && key != 87 && key != 88) return; android.media.AudioManager a = getSystemService(android.media.AudioManager.class); a.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key)); a.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key)); }
         @JavascriptInterface public void louder(boolean up) { getSystemService(android.media.AudioManager.class).adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, up ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER, android.media.AudioManager.FLAG_SHOW_UI); }
@@ -179,8 +179,13 @@ public final class Main extends Activity {
         }
 
         @JavascriptInterface public void get(int id, String u) { net.execute(() -> { try { URL l = new URL(u); if (!"https".equals(l.getProtocol()) || !SITES.contains(l.getHost())) throw new java.io.IOException("no"); HttpURLConnection c = (HttpURLConnection) l.openConnection(); c.setConnectTimeout(12000); c.setReadTimeout(15000); c.setRequestProperty("User-Agent", "SagiAI/1.0 (https://github.com/Bhanu047/sagi-ai)"); if (c.getResponseCode() != 200) throw new java.io.IOException("" + c.getResponseCode()); nat("ok", id, read(c)); } catch (Exception e) { nat("no", id, "net"); } }); }
-        /** Only Sagi on the owner's computer: an address at home or in the owner's private network. */
-        @JavascriptInterface public void post(int id, String u, String body, String head, int wait) { net.execute(() -> { try { if (!u.matches(AT_HOME)) throw new java.io.IOException("no"); HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection(); c.setInstanceFollowRedirects(false); c.setConnectTimeout(Math.min(wait, 6000)); c.setReadTimeout(wait); c.setRequestMethod("POST"); c.setDoOutput(true); JSONObject h = new JSONObject(head); for (java.util.Iterator<String> i = h.keys(); i.hasNext(); ) { String k = i.next(); c.setRequestProperty(k, h.getString(k)); } byte[] b = Brain.b(body); c.setFixedLengthStreamingMode(b.length); try (OutputStream o = c.getOutputStream()) { o.write(b); } int code = c.getResponseCode(); if (code != 200) nat("no", id, "" + code); else nat("ok", id, read(c)); } catch (Exception e) { nat("no", id, "0"); } }); }
+        /** Only Sagi on the owner's computer: a private address, over the checked plain-HTTP socket in Lan.http(). */
+        @JavascriptInterface public void post(int id, String u, String body, String head, int wait) { net.execute(() -> { try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^http://([0-9.]+):(\\d{2,5})(/p/(?:send|read))$").matcher(u); if (!m.matches()) throw new java.io.IOException("no");
+            JSONObject h = new JSONObject(head); Map<String, String> hd = new HashMap<>(); for (java.util.Iterator<String> i = h.keys(); i.hasNext(); ) { String k = i.next(); hd.put(k, h.getString(k)); }
+            String[] r = Lan.http(m.group(1), Integer.parseInt(m.group(2)), "POST", m.group(3), Brain.b(body), hd, Math.max(1, Math.min(wait, 32000)));
+            if (!"200".equals(r[0])) nat("no", id, r[0]); else nat("ok", id, r[1]);
+        } catch (Exception e) { nat("no", id, "0"); } }); }
 
         @JavascriptInterface public void ring(String l) { Bell.set(Main.this, l); }
         @JavascriptInterface public void mayNotify() { if (Build.VERSION.SDK_INT >= 33) ui.post(() -> need(Manifest.permission.POST_NOTIFICATIONS, () -> { })); }

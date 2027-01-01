@@ -22,6 +22,7 @@ Over Wi-Fi, the phone can use your real app list and shared chats from [Sagi AI]
 - The code contains a secret. Do not share a photo of it.
 - Use the home code only on Wi-Fi you trust.
 - Turn the phone page off on the computer to cut the link.
+- Plain HTTP is off in the app. The phone talks to Sagi on your computer in plain HTTP only at private home addresses, through a socket that checks the address, the path, the method and the header names first. Every other connection uses HTTPS.
 
 ## On the phone
 

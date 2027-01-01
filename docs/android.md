@@ -48,6 +48,8 @@ Apps, shortcuts, meetings, sound, brightness, lock, your saved texts and the tra
 
 On the computer, open **Sagi on my phone** and press **Turn on**. On the phone choose **Computer**, then **My computer with Sagi**, and scan the code. If the computer does not answer, the phone looks for the reason and says what to do. Windows may ask once if Sagi may use the network: allow it on private networks.
 
+Plain HTTP is off everywhere in the app. The phone talks to Sagi on your computer in plain HTTP only at private home addresses, and it checks the address, the path and the method first.
+
 ![The Apps page](deck-apps.webp)
 
 **Six pages:** swipe, or tap a name.

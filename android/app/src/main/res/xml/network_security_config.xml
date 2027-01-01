@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plain HTTP (cleartext) is off for every address that Android's network stacks
+  reach: the app's links, the WebView, the AI download (Fetch.java) and the news
+  and weather lookups.
+
+  Android's network security config cannot write an IP range: it has no CIDR
+  syntax and no wildcard for an address octet. So "plain HTTP only to private
+  addresses" cannot be written here, and the one plain-HTTP job of this app -
+  talking to Sagi on the owner's computer at a private address - is done in
+  Lan.java with a raw socket. Lan.http() checks that the address is a private
+  IPv4 address, the path is /p/send or /p/read (or / for the network check),
+  and the method and header names are allowed before it sends a byte. Every
+  other connection must be HTTPS.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

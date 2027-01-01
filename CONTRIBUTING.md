@@ -14,9 +14,12 @@ Thanks for wanting to improve Sagi Phone.
 
 ## Building and testing
 
-Every push to `main` builds the APK on GitHub Actions and runs the test suite. When the tests pass, the new APK is published to the Releases page.
+Every push to `main` builds the APK on GitHub Actions and runs the test suite. When the tests pass, the new APK is published to the Releases page. A version with "quick" in its commit message skips the phone test, so it is not published.
 
 Local testing details are in `tests/` and `docs/android.md`.
+
+- **Socket unit tests:** `cd android && ./gradlew testDebugUnitTest` runs on the computer. They cover the plain-HTTP socket that talks to Sagi on the computer: private-address rules, header checks and chunked replies. GitHub runs them on every push.
+- **Signing key:** a release build needs the owner's key. Set `SAGI_KEY_FILE` and `SAGI_KEY_PASS`. Without them `assembleRelease` stops; it never uses the debug key. A debug build needs no key.
 
 ## How to help
 

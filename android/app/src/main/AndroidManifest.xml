@@ -22,8 +22,8 @@
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
-    <!-- Plain http is used only for Sagi on the computer at home. The app refuses every other plain address. -->
-    <application android:label="Sagi" android:icon="@mipmap/ic_launcher" android:theme="@style/Sagi" android:allowBackup="false" android:dataExtractionRules="@xml/backup" android:usesCleartextTraffic="true" android:supportsRtl="true" android:enableOnBackInvokedCallback="false">
+    <!-- Plain HTTP is off everywhere (res/xml/network_security_config.xml). The one plain-HTTP job, Sagi on the owner's computer, goes only to a private address, through Lan.http(). -->
+    <application android:label="Sagi" android:icon="@mipmap/ic_launcher" android:theme="@style/Sagi" android:allowBackup="false" android:dataExtractionRules="@xml/backup" android:networkSecurityConfig="@xml/network_security_config" android:supportsRtl="true" android:enableOnBackInvokedCallback="false">
         <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density|fontScale|locale">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
             <!-- An old phone can start as Sagi: choose it as the home app in the settings of the phone. -->

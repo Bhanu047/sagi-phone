@@ -1,8 +1,14 @@
 plugins { id 'com.android.application' }
 def key = System.getenv('SAGI_KEY_FILE')
+def pass = System.getenv('SAGI_KEY_PASS')
 // The name of the key inside the file depends on the program that made it, so it is read from the file.
 def alias = null
-if (key) { def ks = java.security.KeyStore.getInstance(new File(key), System.getenv('SAGI_KEY_PASS').toCharArray()); alias = ks.aliases().toList().find { ks.isKeyEntry(it) } }
+if (key) {
+    if (!pass) throw new GradleException("SAGI_KEY_PASS is not set. The release needs the password of SAGI_KEY_FILE.")
+    def ks = java.security.KeyStore.getInstance(new File(key), pass.toCharArray())
+    alias = ks.aliases().toList().find { ks.isKeyEntry(it) }
+    if (!alias) throw new GradleException("No private key was found in SAGI_KEY_FILE.")
+}
 android {
     namespace 'com.bhanuvejendla.sagi'
     compileSdk 36
@@ -18,10 +24,16 @@ android {
     }
     externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.31.6' } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    signingConfigs { if (key) own { storeFile file(key); storePassword System.getenv('SAGI_KEY_PASS'); keyAlias alias; keyPassword System.getenv('SAGI_KEY_PASS') } }
-    buildTypes { release { minifyEnabled false; signingConfig key ? signingConfigs.own : signingConfigs.debug } }
+    signingConfigs { if (key) own { storeFile file(key); storePassword pass; keyAlias alias; keyPassword pass } }
+    // The release never falls back to the debug key. The task graph check below stops it when the key is missing.
+    buildTypes { release { minifyEnabled false; if (key) signingConfig signingConfigs.own } }
     // The engine picks the fastest of its files for this phone, so they must lie in a folder.
     packagingOptions { jniLibs { useLegacyPackaging true } }
     lint { checkReleaseBuilds false }
 }
-dependencies { implementation 'com.google.zxing:core:3.5.3' }
+// The release APK must carry the owner's key. Without SAGI_KEY_FILE the release build fails.
+gradle.taskGraph.whenReady { graph ->
+    def release = graph.allTasks.any { it.project == project && it.name ==~ /(assemble|bundle|package)Release.*/ }
+    if (release && !key) throw new GradleException("The signing key is missing. Set SAGI_KEY_FILE and SAGI_KEY_PASS to build a release. The release build never uses the debug key.")
+}
+dependencies { implementation 'com.google.zxing:core:3.5.3'; testImplementation 'junit:junit:4.13.2' }

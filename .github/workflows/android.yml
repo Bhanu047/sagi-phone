@@ -10,20 +10,28 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs: { signed: '${{ steps.build.outputs.signed }}' }
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
-      # The owner's own key. Without it the app is only for testing: later versions could not be installed over it.
-      - env: { K: '${{ secrets.ANDROID_KEY }}' }
+      # The owner's own key. Without it the app is only for testing: later versions could not be installed over it, and the APK is not published.
+      - id: build
+        env: { K: '${{ secrets.ANDROID_KEY }}' }
         run: |
+          signed=no
           if [ -n "$K" ]; then
             # Says what is wrong with the key, but never shows it.
             C=$(printf %s "$K" | tr -d '[:space:]"'"'"); echo "key: ${#K} characters, $(printf %s "$K" | wc -l) line breaks, starts like a key: $([ "${C:0:3}" = MII ] && echo yes || echo no), looks like the PowerShell line: $(case "$K" in *Set-Clipboard*) echo yes;; *) echo no;; esac), other signs inside: $(printf %s "$C" | tr -d 'A-Za-z0-9+/=' | wc -c)"
-            if [ "${C:0:3}" = MII ] && printf %s "$C" | base64 -d > "$RUNNER_TEMP/key.p12" 2> /dev/null; then export SAGI_KEY_FILE="$RUNNER_TEMP/key.p12" SAGI_KEY_PASS=sagi-android; echo "built with the owner's key"; else echo "::warning::The secret ANDROID_KEY is not a key, so this is a test build."; fi
+            if [ "${C:0:3}" = MII ] && printf %s "$C" | base64 -d > "$RUNNER_TEMP/key.p12" 2> /dev/null; then export SAGI_KEY_FILE="$RUNNER_TEMP/key.p12" SAGI_KEY_PASS=sagi-android; signed=yes; echo "built with the owner's key"; fi
           fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+          if [ "$signed" != yes ]; then echo "::error::The release needs the owner's key. Set the ANDROID_KEY secret, or build a debug APK locally."; exit 1; fi
           tests/android.sh; rm -f "$RUNNER_TEMP/key.p12"
+      # Runs on every push, also when the test job is skipped with "quick".
+      - name: Plain-HTTP socket tests
+        run: cd android && ./gradlew --no-daemon -q --console=plain testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with: { name: Sagi-Android, path: /tmp/apk/Sagi-Android.apk }
   test:
@@ -37,10 +45,10 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - env: { ONLY_HEY: '${{ inputs.hey }}', ANDROID_TRY: '${{ inputs.android }}' }
         run: tests/android.sh test
-  # Every version that passed the test on a real Android can be downloaded, without an account.
+  # Every version that passed the full test on a real Android can be downloaded, without an account.
   publish:
     needs: [apk, test]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.apk.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.apk.result == 'success' && needs.apk.outputs.signed == 'yes' && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     permissions: { contents: write }
     env: { GH_TOKEN: '${{ github.token }}', R: '${{ github.repository }}', V: '1.00' }
