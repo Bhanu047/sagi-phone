@@ -18,6 +18,8 @@ The app does not stop after 7 days. To get a newer version, install the new file
 1. On the computer, open Sagi, then **Sagi on my phone**, and press **Turn on**.
 2. On the phone, open Sagi's settings and press **Scan the code on my computer**.
 
+Scan the code once. Sagi finds your computer on the same Wi-Fi and shows its address. Sagi remembers the computer, with its name and address, and connects again by itself after Wi-Fi drops. You can change the name in the settings. If Sagi on your computer says that the code is old, press **Scan a new code**.
+
 ## Talk without touching
 
 Press and hold the Sagi icon and choose **Talk to Sagi**. You can drag it to the home screen.
@@ -42,24 +44,33 @@ The phone can be a Bluetooth keyboard and mouse. The laptop sees an ordinary key
 1. On the phone: **Computer**, then **Any computer**, then **Start**. Say yes to the questions.
 2. On the laptop: Bluetooth, **Add device**, and choose **Sagi**.
 
-Apps, shortcuts, meetings, sound, brightness, lock, your saved texts and the trackpad work this way. A keyboard can only press: Sagi reads nothing from that laptop, so there is no email, calendar or list of its apps. Pick your apps yourself with **Add**. If your company does not allow Bluetooth keyboards, ask IT first.
+Apps, shortcuts, meetings, sound, brightness, lock, your saved texts and the trackpad work this way. The trackpad has left, right and middle click, double click, drag, two-finger scroll, pinch zoom, scroll buttons, pointer speed and an **Air** mouse that uses the tilt of the phone. Two fingers tap for right click and three fingers tap for middle click.
+
+**Type** opens a keyboard on the phone: write a phrase, tap a saved phrase, paste the phone clipboard, use **Voice type**, or press Esc, Tab, Backspace, Enter, arrows, Home, End, PgUp, PgDn, Del, Space, F5 or Switch. Tap Ctrl, Shift, Alt or Win (Cmd on a Mac) before a key to make a shortcut, such as Ctrl+C or Win+Tab. The pad and keyboard use Bluetooth.
+
+**Gamepad** uses Bluetooth: two sticks and twelve buttons. Most computers and games see it as an ordinary controller.
+
+A keyboard can only press: Sagi reads nothing from that laptop, so there is no email, calendar or list of its apps. Pick your apps yourself with **Add**. If your company does not allow Bluetooth keyboards, ask IT first.
+
+Sagi remembers the laptop and connects again by itself while Sagi is on the screen. If it drops, **Computer** shows its name and Bluetooth address. Press **Connect** to try now, or **Pair new** to pair again.
 
 ### Your own computer with Sagi
 
-On the computer, open **Sagi on my phone** and press **Turn on**. On the phone choose **Computer**, then **My computer with Sagi**, and scan the code. If the computer does not answer, the phone looks for the reason and says what to do. Windows may ask once if Sagi may use the network: allow it on private networks.
+On the computer, open **Sagi on my phone** and press **Turn on**. On the phone choose **Computer**, then **My computer with Sagi**. Sagi looks for a computer on the same Wi-Fi and shows its address, then you scan the code. If the computer does not answer, the phone looks for the reason and says what to do. The state shows **Connected**, **Connecting**, **Reconnecting**, **Offline** or **New code needed**. Windows may ask once if Sagi may use the network: allow it on private networks.
 
 Plain HTTP is off everywhere in the app. The phone talks to Sagi on your computer in plain HTTP only at private home addresses, and it checks the address, the path and the method first.
 
 ![The Apps page](deck-apps.webp)
 
-**Six pages:** swipe, or tap a name.
+**Seven pages:** swipe, or tap a name.
 
 - **Work:** your one thing for today, focus, breaks, to-do, notes, weather, news, music.
 - **Apps:** every app of the computer. The ones you use most come first. Hold one to keep it at the front.
 - **Computer:** email, calendar, screenshot, brightness, volume, lock.
-- **In front:** keys for the program you work in, such as Excel, Word, a browser or VS Code.
-- **Meeting:** mic, camera, hand, share and leave in Teams, Zoom and Google Meet. The mic and camera keys switch, so look at the meeting to see if they are on. Google Meet has no key for sharing or leaving.
-- **My keys:** 18 keys of your own. Tap, tap twice and hold can each do something. Put "then" between steps: "Open Teams then set the volume to 40".
+- **In front:** keys for the program you work in, such as Excel, Word, PowerPoint, a browser or VS Code. Choose the program with the first key when Bluetooth is in use.
+- **Meeting:** mic, camera, hand, share and leave in Teams, Zoom and Google Meet. The mic and camera keys work only while a call is open on the computer. If there is no call, Sagi says "Start the call first." The mic and camera keys switch, so look at the meeting to see if they are on. Google Meet has no key for sharing or leaving.
+- **My keys:** 18 keys of your own. Tap, tap twice and hold can each do something. Put "then" between steps: "Open Teams then set the volume to 40". Ready-made templates include Next slide, Slideshow, Copy, Paste, Switch app, Lock and Screenshot. In Bluetooth mode you can also write keys such as "press ctrl+shift+t".
+- **Tools:** Gamepad, Present, Wake PC, Clipboard, Air mouse and Type, with quick keys that change by connection. By Bluetooth you get Copy, Paste, Switch, Lock, Shot and Desktop. By Wi-Fi with Sagi you get Copy, Paste, Switch, Lock, Power and Ask. Over Wi-Fi, Copy, Paste, Switch and Present ask Sagi on the computer to press the keys; they do not use Bluetooth key names. Switch uses Alt+Tab; on a Mac, choose Mac under **Computer**, **Any computer** once, and it uses Command+Tab. **Present** has big slide keys: over Wi-Fi, Sagi presses Left, Right, B, Esc and F5. The **Type** keyboard also asks Sagi to press its keys over Wi-Fi. With Bluetooth, the phone volume keys also go Back and Next while Present is open. **Wake PC** sends a magic packet on Wi-Fi; turn on Wake-on-LAN on that computer and write its MAC address once. **Clipboard** types the text from this phone clipboard on the computer. **Power** has Sleep, Screen off, Restart, Shut down and Cancel. **Ask** sends any request to Sagi on the computer, and any Yes/No question shows on the phone.
 
 The list of all apps, the keys of the program in front and the live state of the computer need the newest Sagi on the computer.
 
@@ -70,7 +81,7 @@ The list of all apps, the keys of the program in front and the live state of the
 - **Change a key:** tap the pencil, then the key. Give it a name, a picture and a color.
 - **Move a key:** tap the pencil, then drag the key onto another one. They change places.
 - **Folders:** in My keys, make a key a folder. It holds 17 more keys.
-- **Mic:** in a call it switches the mic of the call. Without a call it switches the microphone of the whole computer (needs the newest Sagi there).
+- **Mic:** in a call it switches the mic of the call. Without a call it says "Start the call first." It never opens the settings of the computer.
 
 ![Your own keys, with colors and a folder](deck-mine.webp)
 

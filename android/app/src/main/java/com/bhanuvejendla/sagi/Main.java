@@ -9,6 +9,10 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -62,6 +66,9 @@ public final class Main extends Activity {
     private volatile Hands hands;
     private final ExecutorService net = Executors.newCachedThreadPool();
     private WebView web; private SpeechRecognizer ear, guard; private volatile boolean guards; private volatile int guardTurn; private int guardBad, picking; private TextToSpeech mouth; private boolean mouthOk, up; private int hearing, saying; private PermissionRequest camera; private Runnable afterAsk;
+    private Sensor tiltSensor; private boolean tiltReg; private volatile float tiltX, tiltY, tiltZ; private volatile long tiltAt; private volatile boolean clicker;
+    private final SensorEventListener tiltEar = new SensorEventListener() { @Override public void onSensorChanged(SensorEvent e) { if (e.values.length >= 3) { tiltX = e.values[0]; tiltY = e.values[1]; tiltZ = e.values[2]; tiltAt = System.currentTimeMillis(); } } @Override public void onAccuracyChanged(Sensor s, int a) { } };
+    private void tiltWatch(boolean on) { SensorManager m = getSystemService(SensorManager.class); if (m == null) return; if (!on) { if (tiltReg) { m.unregisterListener(tiltEar); tiltReg = false; } tiltAt = 0; return; } if (tiltSensor == null) { tiltSensor = m.getDefaultSensor(Sensor.TYPE_GRAVITY); if (tiltSensor == null) tiltSensor = m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER); } if (tiltSensor == null) return; if (tiltReg) m.unregisterListener(tiltEar); m.registerListener(tiltEar, tiltSensor, SensorManager.SENSOR_DELAY_GAME); tiltReg = true; tiltAt = 0; }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); shield();
@@ -106,13 +113,14 @@ public final class Main extends Activity {
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { Runnable t = afterAsk; afterAsk = null; if (t != null) t.run(); }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); }
-    @Override protected void onResume() { super.onResume(); if (up) nat("wake", 0, start()); }
+    @Override protected void onResume() { super.onResume(); if (up) nat("wake", 0, start()); if (hands != null) hands.resume(); }
     private String start() { boolean t = getIntent() != null && "com.bhanuvejendla.sagi.TALK".equals(getIntent().getAction()); if (t) setIntent(new Intent(Intent.ACTION_MAIN)); return t ? "talk" : ""; }
     @Override public void onBackPressed() { nat("back", 0, ""); }
-    @Override protected void onStop() { super.onStop(); unguard(); if (ear != null) ear.cancel(); if (hearing != 0) { int k = hearing; hearing = 0; nat("ok", k, ""); } }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) { Hands h = hands; if (clicker && h != null && h.up() && (e.getKeyCode() == android.view.KeyEvent.KEYCODE_VOLUME_UP || e.getKeyCode() == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) { if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) h.tap(e.getKeyCode() == android.view.KeyEvent.KEYCODE_VOLUME_UP ? 79 : 80); return true; } return super.dispatchKeyEvent(e); }
+    @Override protected void onStop() { super.onStop(); if (hands != null) hands.pause(); tiltWatch(false); unguard(); if (ear != null) ear.cancel(); if (hearing != 0) { int k = hearing; hearing = 0; nat("ok", k, ""); } }
     // Bluetooth was off and is on now, or a computer may find this phone.
     @Override protected void onActivityResult(int q, int r, Intent d) { super.onActivityResult(q, r, d); if (q == 12) { int id = picking; picking = 0; if (id != 0) { if (r != RESULT_OK || d == null || d.getData() == null) nat("ok", id, ""); else net.execute(() -> { try (InputStream in = getContentResolver().openInputStream(d.getData())) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n; while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > 3_000_000) throw new java.io.IOException("too long"); } nat("ok", id, o.toString("UTF-8")); } catch (Exception e) { nat("no", id, "I could not read that file."); } }); } return; } if (q == 9 && hands != null) { if (hands.on()) hands.adapter().setName("Sagi"); hands.start(""); if (r == RESULT_CANCELED) nat("hands", 0, "{\"s\":\"shy\"}"); } }
-    @Override protected void onDestroy() { if (hands != null) hands.close(); if (ear != null) ear.destroy(); mouth.shutdown(); WebView w = web; web = null; w.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { tiltWatch(false); clicker = false; if (hands != null) hands.close(); if (ear != null) ear.destroy(); mouth.shutdown(); WebView w = web; web = null; w.destroy(); super.onDestroy(); }
 
     private static final java.util.Set<String> SITES = new java.util.HashSet<>(java.util.Arrays.asList("news.google.com", "en.wikipedia.org", "api.open-meteo.com", "geocoding-api.open-meteo.com"));
     private static String read(HttpURLConnection c) throws java.io.IOException { try (InputStream in = c.getInputStream()) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n; while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > 8_000_000) throw new java.io.IOException("too long"); } return o.toString("UTF-8"); }
@@ -144,10 +152,21 @@ public final class Main extends Activity {
             Runnable go = () -> { if (Build.VERSION.SDK_INT >= 31 && !has(Manifest.permission.BLUETOOTH_CONNECT)) { nat("hands", 0, "{\"s\":\"no\"}"); return; }
                 if (hands == null) hands = new Hands(Main.this, s -> nat("hands", 0, s)); hands.start(address); if (!"find".equals(how) || !hands.has()) return;
                 try { if (hands.on()) hands.adapter().setName("Sagi"); startActivityForResult(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300), 9); } catch (Exception e) { nat("hands", 0, "{\"s\":\"no\"}"); } };
+            if ("auto".equals(how)) { if (Build.VERSION.SDK_INT >= 31 && !has(Manifest.permission.BLUETOOTH_CONNECT)) { nat("hands", 0, "{\"s\":\"no\"}"); return; } go.run(); return; }
             if (Build.VERSION.SDK_INT < 31) go.run(); else need(Manifest.permission.BLUETOOTH_CONNECT, () -> { if ("find".equals(how) && has(Manifest.permission.BLUETOOTH_CONNECT)) need(Manifest.permission.BLUETOOTH_ADVERTISE, go); else go.run(); });
         }); }
         @JavascriptInterface public boolean press(String steps) { Hands h = hands; return h != null && h.play(steps); }
         @JavascriptInterface public void mouse(int x, int y, int buttons, int wheel) { Hands h = hands; if (h != null) h.mouse(x, y, buttons, wheel); }
+        @JavascriptInterface public void zoom(int wheel) { Hands h = hands; if (h != null) h.zoom(wheel); }
+        @JavascriptInterface public void clicker(boolean on) { ui.post(() -> clicker = on); }
+        @JavascriptInterface public void game(int buttons, int x, int y, int z, int r) { Hands h = hands; if (h != null) h.game(buttons, x, y, z, r); }
+        /** Air mouse: reads the tilt of this phone while the trackpad asks for it. */
+        @JavascriptInterface public void tiltWatch(boolean on) { ui.post(() -> Main.this.tiltWatch(on)); }
+        @JavascriptInterface public String tilt() { if (tiltAt == 0) return ""; return tiltX + " " + tiltY + " " + tiltZ; }
+        /** The text on this phone clipboard, for typing on the computer. */
+        @JavascriptInterface public String clip() { try { ClipboardManager c = getSystemService(ClipboardManager.class); if (c == null || !c.hasPrimaryClip()) return ""; ClipData d = c.getPrimaryClip(); if (d == null || d.getItemCount() == 0) return ""; CharSequence s = d.getItemAt(0).coerceToText(Main.this); return s == null ? "" : s.toString(); } catch (Exception e) { return ""; } }
+        /** Wake-on-LAN: sends a magic packet to the computer on this Wi-Fi. */
+        @JavascriptInterface public void wol(String mac) { net.execute(() -> { boolean ok = false; try { String h = mac == null ? "" : mac.replaceAll("[^0-9A-Fa-f]", ""); if (h.length() == 12) { byte[] b = new byte[102]; java.util.Arrays.fill(b, (byte) 0xff); byte[] m = new byte[6]; for (int i = 0; i < 6; i++) m[i] = (byte) Integer.parseInt(h.substring(i * 2, i * 2 + 2), 16); for (int i = 0; i < 16; i++) System.arraycopy(m, 0, b, 6 + i * 6, 6); try (java.net.DatagramSocket s = new java.net.DatagramSocket()) { s.setBroadcast(true); for (int p : new int[]{9, 7}) { try { s.send(new java.net.DatagramPacket(b, b.length, java.net.InetAddress.getByName("255.255.255.255"), p)); ok = true; } catch (Exception ignored) { } } } } } catch (Exception ignored) { } nat("wol", 0, ok ? "ok" : "no"); }); }
         // Why the computer does not answer: this phone has no home network, another network, nothing listens there, or something blocks it.
         // When it moved, the other addresses of this network are asked on Sagi's port only. The code is never sent along.
         @JavascriptInterface public void doctor(int id, String host, int port) { net.execute(() -> { JSONObject o = new JSONObject(); try {
@@ -155,6 +174,11 @@ public final class Main extends Activity {
             o.put("me", me); String s = knock(host, port, 2500); o.put("state", s); JSONArray found = new JSONArray();
             if (!me.isEmpty() && !"ok".equals(s)) { String base = me.substring(0, me.lastIndexOf('.') + 1); ExecutorService many = Executors.newFixedThreadPool(48); List<java.util.concurrent.Future<String>> l = new ArrayList<>(); for (int i = 1; i < 255; i++) { String h = base + i; if (h.equals(me)) continue; l.add(many.submit(() -> "ok".equals(knock(h, port, 700)) && sagi(h, port) ? h : "")); } for (java.util.concurrent.Future<String> f : l) { String h = f.get(); if (!h.isEmpty()) found.put(h); } many.shutdown(); }
             o.put("found", found); nat("ok", id, o.toString()); } catch (Exception e) { nat("no", id, String.valueOf(e.getMessage())); } }); }
+        // Find Sagi on this Wi-Fi. Pairing still needs the QR code, so the key never goes to an unknown computer.
+        @JavascriptInterface public void discover(int id, int port) { net.execute(() -> { JSONObject o = new JSONObject(); try {
+            String me = ""; for (java.net.NetworkInterface n : Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) { if (!n.isUp() || n.isLoopback() || !n.getName().matches("(wlan|eth|ap|rndis|usb).*")) continue; for (java.net.InetAddress a : Collections.list(n.getInetAddresses())) if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress() && (me.isEmpty() || n.getName().startsWith("wlan"))) me = a.getHostAddress(); }
+            JSONArray found = new JSONArray(); if (!me.isEmpty()) { String base = me.substring(0, me.lastIndexOf('.') + 1); ExecutorService many = Executors.newFixedThreadPool(48); List<java.util.concurrent.Future<String>> l = new ArrayList<>(); for (int i = 1; i < 255; i++) { String h = base + i; if (h.equals(me)) continue; l.add(many.submit(() -> "ok".equals(knock(h, port, 700)) && sagi(h, port) ? h : "")); } for (java.util.concurrent.Future<String> f : l) { String h = f.get(); if (!h.isEmpty()) found.put(h); } many.shutdown(); }
+            o.put("me", me); o.put("found", found); nat("ok", id, o.toString()); } catch (Exception e) { nat("no", id, String.valueOf(e.getMessage())); } }); }
         private String knock(String h, int p, int ms) { try (java.net.Socket s = new java.net.Socket()) { s.connect(new java.net.InetSocketAddress(h, p), ms); return "ok"; } catch (java.net.ConnectException e) { return "refused"; } catch (java.net.SocketTimeoutException e) { return "silent"; } catch (Exception e) { return "away"; } }
         private boolean sagi(String h, int p) { try { return Lan.http(h, p, "GET", "/", null, null, 2500)[1].contains("Sagi"); } catch (Exception e) { return false; } }
         // Keys of the desk companion: music, volume, and a way out to the settings of the phone.

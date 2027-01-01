@@ -7,15 +7,15 @@ const Phone = (() => {
   const wait = new Map(), on = {}; let k = 0;
   window.nat = (ev, id, v) => { const w = wait.get(id); if (ev === 'piece') w?.piece?.(v); else if (ev === 'ok' || ev === 'no') { wait.delete(id); ev === 'ok' ? w?.ok(v) : w?.no(Error(v)); } else on[ev]?.(v, id); };
   const go = (f, piece) => new Promise((ok, no) => { const id = ++k; wait.set(id, { ok, no, piece }); f(id); });
-  return { on, get: u => go(i => N.get(i, u)), post: (u, b, h, t) => go(i => N.post(i, u, JSON.stringify(b), JSON.stringify(h), t)), think: (head, rest, piece) => go(i => N.think(i, head, rest), piece), listen: (l, quiet, long) => go(i => N.listen(i, l, quiet, long)), say: (t, v) => go(i => N.say(i, t, v)), doctor: (h, p) => go(i => N.doctor(i, h, p)), count: s => N.count(s), backup: t => go(i => N.backup(i, t)), restore: () => go(i => N.restore(i)), teach: n => go(i => N.teach(i, n)) };
+  return { on, get: u => go(i => N.get(i, u)), post: (u, b, h, t) => go(i => N.post(i, u, JSON.stringify(b), JSON.stringify(h), t)), think: (head, rest, piece) => go(i => N.think(i, head, rest), piece), listen: (l, quiet, long) => go(i => N.listen(i, l, quiet, long)), say: (t, v) => go(i => N.say(i, t, v)), doctor: (h, p) => go(i => N.doctor(i, h, p)), discover: p => go(i => N.discover(i, p)), count: s => N.count(s), backup: t => go(i => N.backup(i, t)), restore: () => go(i => N.restore(i)), teach: n => go(i => N.teach(i, n)) };
 })();
 
 // ---- everything the owner has on this phone
 const S = (() => {
   const read = (n, d) => { try { return JSON.parse(N.load(n)) ?? d; } catch { return d; } };
-  const set = Object.assign({ name: '', town: '', notes: [], speak: false, language: 'en-IN', voice: '', pc: '', key: '', usePc: false, synced: [], lastSync: 0, dropped: {}, tasks: [], hey: false }, read('settings', {})); let chats = read('chats', []); if (!Array.isArray(chats)) chats = [];
+  const set = Object.assign({ name: '', town: '', notes: [], speak: false, language: 'en-IN', voice: '', pc: '', pcName: '', key: '', usePc: false, btAt: '', btName: '', synced: [], lastSync: 0, dropped: {}, tasks: [], hey: false }, read('settings', {})); let chats = read('chats', []); if (!Array.isArray(chats)) chats = [];
   // A damaged file must never stop the app.
-  for (const k of ['notes', 'synced', 'tasks']) if (!Array.isArray(set[k])) set[k] = []; set.tasks = set.tasks.filter(t => t && typeof t.text === 'string'); for (const k of ['dropped', 'keys', 'status', 'order']) if (set[k] != null && typeof set[k] !== 'object' || k === 'dropped' && !set[k]) set[k] = k === 'dropped' ? {} : undefined; for (const k of ['name', 'town', 'voice', 'pc', 'key', 'language']) if (typeof set[k] !== 'string') set[k] = k === 'language' ? 'en-IN' : ''; if (set.rest != null && typeof set.rest !== 'number') delete set.rest;
+  for (const k of ['notes', 'synced', 'tasks']) if (!Array.isArray(set[k])) set[k] = []; set.tasks = set.tasks.filter(t => t && typeof t.text === 'string'); for (const k of ['dropped', 'keys', 'status', 'order']) if (set[k] != null && typeof set[k] !== 'object' || k === 'dropped' && !set[k]) set[k] = k === 'dropped' ? {} : undefined; for (const k of ['name', 'town', 'voice', 'pc', 'pcName', 'key', 'btAt', 'btName', 'language']) if (typeof set[k] !== 'string') set[k] = k === 'language' ? 'en-IN' : ''; if (set.rest != null && typeof set.rest !== 'number') delete set.rest;
   const save = () => N.save('settings', JSON.stringify(set)), keep = () => N.save('chats', JSON.stringify(chats));
   const open = () => set.tasks.filter(t => !t.done).sort((a, b) => (a.due || 9e15) - (b.due || 9e15)), ring = () => N.ring(JSON.stringify(open().filter(t => t.due > Date.now()).slice(0, 60)));
   return {
@@ -31,27 +31,78 @@ const S = (() => {
   };
 })();
 
+// ---- the state of a link to a computer. Wi-Fi and Bluetooth use these six states.
+const Conn = { label: { off: 'Not connected', connecting: 'Connecting', online: 'Connected', offline: 'Offline', reconnecting: 'Reconnecting', code: 'New code needed', blocked: 'Needs your help' }, of: c => Conn.label[c] || Conn.label.off };
+
 // ---- the connection to Sagi on the computer: the same code as the phone page, an address and a secret key
 const Link = (() => {
-  let busy = false, state = '', online = false;
-  const AWAY = 'I cannot reach your computer. Is it on, with Sagi open, and on the same Wi-Fi?';
-  function pair(s) { let u; try { u = new URL(s.trim()); } catch { return false; } const k = /^#k=([\w-]{16,40})$/.exec(u.hash)?.[1]; if (u.protocol !== 'http:' || !k || !/^(10|127|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(u.hostname)) return false; Object.assign(S.set, { pc: 'http://' + u.hostname + ':' + (u.port || 8766), key: k, synced: [], lastSync: 0 }); S.save(); return true; }
-  const post = async (p, b, t) => { try { return JSON.parse(await Phone.post(S.set.pc + p, b, { Origin: S.set.pc, 'X-Sagi-Key': S.set.key }, t)); } catch (e) { throw Object.assign(Error(e.message === '403' ? 'This code does not work any more. Scan the new one in Sagi on your computer.' : AWAY), { away: e.message !== '403' }); } };
+  const AWAY = 'I cannot reach your computer. Is it on, with Sagi open, and on the same Wi-Fi?',
+    COLD = 'This code does not work any more. Scan the new one in Sagi on your computer.',
+    OUT = 30e3;
+  let busy = false, code = 'off', state = '', tries = 0, timer = 0, pending = null, began = false;
+  const keep = new Set(), name = () => S.set.pcName || 'My computer',
+    host = () => { try { return new URL(S.set.pc).host; } catch { return S.set.pc || ''; } },
+    notify = () => { for (const f of keep) { try { f(code); } catch { } } },
+    set = (c, s) => { s = s || ''; const same = c === code && s === state; code = c; state = s; if (!same) notify(); },
+    arm = ms => { clearTimeout(timer); timer = 0; if (ms != null && S.set.key && S.set.pc && !document.hidden) timer = setTimeout(tick, ms); },
+    fail = e => { if (e.old) { tries = 0; arm(); set('code', e.message); } else { const ms = Math.min(OUT, 2000 * 2 ** Math.min(tries++, 4)); arm(ms); set(document.hidden ? 'offline' : 'reconnecting', e.message); } },
+    tick = () => { timer = 0; if (document.hidden || !S.set.key || !S.set.pc || code === 'code') return; sync(); },
+    wake = () => { if (document.hidden || !S.set.key || !S.set.pc || code === 'code') return; if (!busy && (code !== 'online' || !timer)) { if (code !== 'online') tries = 0; sync(); } },
+    see = () => { if (document.hidden) arm(); else wake(); };
+  function pair(s) {
+    let u; try { u = new URL(s.trim()); } catch { return false; }
+    const p = new URLSearchParams(u.hash.replace(/^#/, '')), k = /^[\w-]{16,40}$/.exec(p.get('k') || '')?.[0];
+    if (u.protocol !== 'http:' || !k || !/^(10|127|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(u.hostname)) return false;
+    const pc = 'http://' + u.hostname + ':' + (u.port || 8766), n = (p.get('n') || '').trim().slice(0, 40);
+    Object.assign(S.set, { pc, key: k, pcName: n || (S.set.pc === pc && S.set.pcName) || 'My computer', synced: [], lastSync: 0 });
+    S.save(); tries = 0; arm(); set('connecting', 'Connecting to ' + name() + '...'); sync(); return true;
+  }
+  const post = async (p, b, t) => {
+    if (!S.set.pc || !S.set.key) throw Object.assign(Error(AWAY), { away: true });
+    try { return JSON.parse(await Phone.post(S.set.pc + p, b, { Origin: S.set.pc, 'X-Sagi-Key': S.set.key }, t)); }
+    catch (e) {
+      if (e.message === '403') throw Object.assign(Error(COLD), { away: false, old: true });
+      throw Object.assign(Error(AWAY), { away: true });
+    }
+  };
   async function ask(b, first = 30, show, stop) {
-    const id = newId() + '0', t0 = Date.now(); let n = 0; await post('/p/send', { text: '', ...b, id }, 6000);
-    for (;;) { const a = await post('/p/read', { id, n }, 32000); if (a.n > n) { n = a.n; show?.(a, id); } if (a.done) return a; if (!n && Date.now() - t0 > first * 1e3) throw Object.assign(Error(AWAY), { away: true }); if (stop?.()) throw Error('stopped'); }
+    try {
+      const id = newId() + '0', t0 = Date.now(); let n = 0; await post('/p/send', { text: '', ...b, id }, 6000);
+      for (;;) { const a = await post('/p/read', { id, n }, 32000); if (a.n > n) { n = a.n; show?.(a, id); } if (a.done) return a; if (!n && Date.now() - t0 > first * 1e3) throw Object.assign(Error(AWAY), { away: true }); if (stop?.()) throw Error('stopped'); }
+    } catch (e) { if (e.message !== 'stopped') { e.marked = true; fail(e); } throw e; }
   }
   // Both sides send what changed since the last time. The newer copy of a chat wins; what one side deleted is deleted on the other.
   async function sync() {
-    if (!S.set.key || busy) return; busy = true; const s = S.set, start = Date.now(), here = new Set(s.tasks.map(t => t.id));
-    try {
-      const a = await ask({ kind: 'sync', text: JSON.stringify({ since: s.lastSync, dropped: Object.keys(s.dropped), chats: S.chats.filter(c => c.t > s.lastSync - 6e4).slice(0, 60).map(c => ({ id: c.id, title: c.title, t: c.t, m: c.m.slice(-60).map(m => ({ r: m.r, c: m.c, did: m.did || '' })) })), tasks: s.tasks.map(({ id, text, due, done }) => ({ id, text, due, done })), gone: s.synced.filter(i => !here.has(i)) }) }, 25), b = JSON.parse(a.text);
-      for (const c of b.chats || []) if ((S.chats.find(x => x.id === c.id)?.t || 0) < c.t) S.put(c); const g = new Set(b.dropped || []); S.lose(g); if (g.has(chat.id)) fresh();
-      const added = s.tasks.filter(t => !here.has(t.id)); s.tasks = [...b.tasks, ...added]; s.synced = b.tasks.map(t => t.id); s.lastSync = Math.min(start, b.now); S.save(); S.ring(); online = true; state = 'Synced ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      if (!job && S.chats.find(c => c.id === chat.id)) { chat = S.chats.find(c => c.id === chat.id); draw(); }
-    } catch (e) { online = false; state = e.message; } finally { busy = false; sheet.again?.(); }
+    if (!S.set.key || !S.set.pc) { set('off', ''); return false; }
+    if (busy) return pending;
+    busy = true; arm(); if (code !== 'online' && code !== 'reconnecting') set('connecting', 'Connecting to ' + name() + '...');
+    const s = S.set, start = Date.now(), here = new Set(s.tasks.map(t => t.id));
+    pending = (async () => {
+      try {
+        const a = await ask({ kind: 'sync', text: JSON.stringify({ since: s.lastSync, dropped: Object.keys(s.dropped), chats: S.chats.filter(c => c.t > s.lastSync - 6e4).slice(0, 60).map(c => ({ id: c.id, title: c.title, t: c.t, m: c.m.slice(-60).map(m => ({ r: m.r, c: m.c, did: m.did || '' })) })), tasks: s.tasks.map(({ id, text, due, done }) => ({ id, text, due, done })), gone: s.synced.filter(i => !here.has(i)) }) }, 25);
+        if (!S.set.key) { set('off', ''); return false; }
+        const b = JSON.parse(a.text); if (typeof b.name === 'string' && b.name.trim() && (!s.pcName || s.pcName === 'My computer')) s.pcName = b.name.trim().slice(0, 40);
+        for (const c of b.chats || []) if ((S.chats.find(x => x.id === c.id)?.t || 0) < c.t) S.put(c); const g = new Set(b.dropped || []); S.lose(g); if (g.has(chat.id)) fresh();
+        const added = s.tasks.filter(t => !here.has(t.id)); s.tasks = [...b.tasks, ...added]; s.synced = b.tasks.map(t => t.id); s.lastSync = Math.min(start, b.now); S.save(); S.ring(); tries = 0; set('online', 'Synced ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); arm(25e3);
+        if (!job && S.chats.find(c => c.id === chat.id)) { chat = S.chats.find(c => c.id === chat.id); draw(); }
+        return true;
+      } catch (e) { if (!S.set.key) { set('off', ''); return false; } if (e.message !== 'stopped' && !e.marked) fail(Object.assign(Error(AWAY), { away: true })); return false; }
+      finally { busy = false; pending = null; sheet.again?.(); }
+    })();
+    return pending;
   }
-  return { pair, ask, sync, get state() { return state; }, set state(v) { state = v; }, get online() { return online; }, forget() { Object.assign(S.set, { key: '', pc: '', usePc: false }); S.save(); online = false; state = ''; } };
+  function begin() {
+    if (began) return; began = true;
+    addEventListener('online', () => { if (S.set.key && S.set.pc && code !== 'code') { tries = 0; sync(); } });
+    addEventListener('focus', wake); document.addEventListener('visibilitychange', see);
+    if (!S.set.key || !S.set.pc) { set('off', ''); return; }
+    set('offline', 'Looking for ' + name() + '...'); sync();
+  }
+  return { pair, ask, sync, begin,
+    on(f) { keep.add(f); return () => keep.delete(f); },
+    rename(v) { S.set.pcName = (v || '').trim().slice(0, 40) || 'My computer'; S.save(); notify(); },
+    get state() { return state; }, set state(v) { set(code, v); }, get code() { return code; }, get online() { return code === 'online'; }, get name() { return name(); }, get address() { return host(); }, get label() { return Conn.of(code); },
+    forget() { arm(); tries = 0; Object.assign(S.set, { key: '', pc: '', pcName: '', usePc: false }); S.save(); set('off', ''); } };
 })();
 
 // ---- the look: the same as Sagi on the computer
@@ -95,7 +146,7 @@ async function send(said, spoken) {
   const phone = () => { if (!model.ready) return { c: 'Please download the AI first, in the settings.' }; if (!model.awake) live('', 'Waking up...'); return Agent.answer(before, spoken, S, live); };
   try {
     const l = Agent.local(t, S); if (l) out = { c: l };
-    else if (S.set.usePc && S.set.key) try { await Link.sync(); const a = await Link.ask({ text: t.slice(0, 8000), chat: c.id, make: true, title: c.title }, 90, (a, id) => { question(a.done ? null : a.ask, id); live(a.text, a.did); }, () => j.stopped); out = { c: a.text, did: a.did }; } catch (e) { if (!e.away || !model.ready) throw e; note('Your computer is not reachable, so your phone answers.'); out = await phone(); }
+    else if (S.set.usePc && S.set.key) try { if (!(await Link.sync())) throw Object.assign(Error(Link.state || Link.label), { away: Link.code === 'offline' || Link.code === 'reconnecting' }); const a = await Link.ask({ text: t.slice(0, 8000), chat: c.id, make: true, title: c.title }, 90, (a, id) => { question(a.done ? null : a.ask, id); live(a.text, a.did); }, () => j.stopped); out = { c: a.text, did: a.did }; } catch (e) { if (!e.away || !model.ready) throw e; note('Your computer is not reachable, so your phone answers.'); out = await phone(); }
     else out = await phone();
   } catch (e) { out = j.stopped ? { c: msg.c, did: 'Stopped' } : { c: e.message === 'full' ? 'This chat is too long now. Please start a new one.' : e.message, did: '' }; }
   question(null); job = null; if (S.set.dropped[c.id]) return; Object.assign(msg, { c: out.c, did: j.stopped ? 'Stopped' : out.did || '' }); c.t = Date.now(); S.put(c); if (chat.id === c.id) { chat = c; draw(); }
@@ -146,13 +197,31 @@ const PAGES = {
   settings() {
     const s = $('s'), h = t => mk('h3', '', t), p = t => mk('p', '', t), pick = (l, v, f, name) => { const e = mk('select'); e.setAttribute('aria-label', name); for (const [k, t] of l) { const o = mk('option', '', t); o.value = k; e.append(o); } e.value = v; e.onchange = () => { f(e.value); S.save(); }; return e; }, set = S.set;
     const named = (t, e) => { const d = mk('label', 'named', t); d.append(e); return d; }, notes = mk('div', 'box'), draw1 = () => { notes.textContent = ''; for (const n of set.notes) { const r = mk('div', 'line'), x = mk('button', 'x'); x.append(icon('bin')); x.setAttribute('aria-label', 'Delete'); x.onclick = () => { set.notes = set.notes.filter(k => k !== n); S.save(); draw1(); }; r.append(mk('span', '', n), x); notes.append(r); } const i = input('Example: I like short answers'); i.onchange = () => { const v = i.value.trim(); if (v && !set.notes.includes(v)) set.notes.push(v); S.save(); draw1(); }; notes.append(tile('note', i)); }; draw1();
-    let voices = []; try { voices = JSON.parse(N.voices()); } catch { } const pc = mk('div'), ai = mk('div'), live = () => {
-      if (!pc.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') { if (set.key) { const r = tile('pc'), t = mk('span', '', Link.online ? 'Connected' : 'Not reachable now'); if (Link.state) t.append(mk('small', '', Link.state)); r.append(t); pc.replaceChildren(box(r, link('Sync now', () => Link.sync()), link('Disconnect', () => { Link.forget(); live(); }, 'x')), p('Chats, to-do list and reminders are the same on both. They sync when both are on.')); } else if (!eye.on) { const i = input('Or paste the address here'); i.onchange = () => got(i.value); pc.replaceChildren(box(link('Scan the code on my computer', () => eye.start(pc, got)), tile('pc', i)), p('On your computer, open Sagi, then "Sagi on my phone", and press Turn on.')); } }
+    let voices = []; try { voices = JSON.parse(N.voices()); } catch { } let found = null, scanning = false; const pc = mk('div'), ai = mk('div'), live = () => {
+      if (!pc.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') {
+        const parts = [];
+        if (set.key) {
+          const nm = input('Name this computer', set.pcName || 'My computer'); nm.onchange = () => { Link.rename(nm.value); live(); };
+          const r = tile('pc'), t = mk('span', '', Link.name); t.append(mk('small', '', 'Address: ' + Link.address + '. ' + Link.label + (Link.code === 'online' && Link.state ? '. ' + Link.state : '') + '.')); r.append(t);
+          parts.push(box(tile('pc', nm), r, link(Link.online ? 'Sync now' : 'Connect now', () => { Link.sync(); live(); }), link('Scan a new code', () => eye.start(pc, got)), link('Forget this computer', () => { Link.forget(); live(); }, 'x')), p('Chats, to-do list and reminders are the same on both. They sync when both are on. Sagi reconnects by itself after a break.'));
+        } else if (!eye.on) {
+          const i = input('Or paste the address here'); i.onchange = () => got(i.value);
+          if (found === null && !scanning) setTimeout(() => { if (found === null && !scanning) find(); }, 0);
+          parts.push(box(link('Scan the code on my computer', () => eye.start(pc, got)), tile('pc', i)), p(scanning ? 'Looking for Sagi on this Wi-Fi...' : found && found.length ? 'I found Sagi at ' + found[0] + '. Scan the code on that computer.' : found ? 'I did not find Sagi on this Wi-Fi. Check that both are on the same Wi-Fi, or paste the address.' : 'Scan the code once. Sagi remembers your computer and connects again by itself. On your computer, open Sagi, then "Sagi on my phone", and press Turn on.'));
+        }
+        if (set.btAt) {
+          const nm = input('Name this computer', set.btName || 'Computer'); nm.onchange = () => { Hands.rename(nm.value); live(); };
+          const r = tile('pc'), t = mk('span', '', set.btName || 'Computer'); t.append(mk('small', '', 'Bluetooth address: ' + set.btAt + '. ' + Hands.words() + '.')); r.append(t);
+          parts.push(h('My Bluetooth computer'), box(tile('pc', nm), r, link(Hands.up ? 'Disconnect' : 'Connect now', () => { if (Hands.up) Hands.stop(); else { S.set.via = 'bt'; S.save(); Hands.start(); } live(); }), link('Forget this computer', () => { Hands.forget(); live(); }, 'x')));
+        }
+        pc.replaceChildren(...parts);
+      }
       ai.replaceChildren(model.ready ? box((() => { const r = tile('chip'), t = mk('span', '', 'Qwen 3.5, ready'); if (model.speed) t.append(mk('small', '', 'Last answer: started in ' + model.first.toFixed(1) + ' s, ' + Math.round(model.speed) + ' words a second')); r.append(t); return r; })()) : getAI()); };
-    const got = v => { if (Link.pair(v)) { Link.state = 'Connecting...'; Link.sync(); } else Link.state = ''; live(); if (!set.key) pc.append(p('That is not a code from Sagi.')); }; live(); sheet.again = live;
+    const find = async () => { if (scanning || set.key) return; scanning = true; try { found = JSON.parse(await Phone.discover(8766)).found || []; } catch { found = []; } scanning = false; if (sheet.name === 'settings' && !eye.on) live(); };
+    const got = v => { const ok = Link.pair(v); live(); if (!ok) pc.append(p('That is not a code from Sagi.')); }; live(); sheet.again = live;
     const aloud = mk('label', 'line'), c = mk('input'); c.type = 'checkbox'; c.checked = set.speak; c.onchange = () => { set.speak = c.checked; S.save(); }; { const i = mk('i'); i.append(icon('wave')); aloud.append(i, mk('span', '', 'Read every answer aloud'), c); }
     const sw = (k, t, on, f) => { const l = mk('label', 'line'), c = mk('input'), i = mk('i'); c.type = 'checkbox'; c.checked = on; c.onchange = () => f(c.checked); i.append(icon(k)); l.append(i, mk('span', '', t), c); return l; }, hey = sw('ear', 'Listen for "Hey Sagi"', !!set.hey, v => Panel.hey(v)), moves = sw('look', 'Move and flip, also in battery saver', !set.calm, v => { set.calm = !v; S.save(); document.documentElement.classList.toggle('moves', v); });
-    s.replaceChildren(p('This is version ' + N.version() + '.'), h('On my desk'), box(link('Lock the keys while I am away' + (set.pin ? ': on' : ''), () => { sheet.close(); Panel.pin(); }), sw('cup', 'Remind me to stand up and drink water', set.care !== false, v => { set.care = v; S.save(); }), link('My week', () => { sheet.close(); Panel.week(); }), link('Save a backup', () => { sheet.close(); Panel.backup(); }), link('Bring back a backup', () => { sheet.close(); Panel.restore(); })), p('The backup goes to Downloads. It has your keys, looks and lists, but no chats, no PIN and no connection to your computer.'), h('You'), box(tile('user', input('What should Sagi call you?', set.name, v => { set.name = v.trim(); })), tile('pin', input('Your town, for the weather', set.town, v => { set.town = v.trim(); }))), h('What Sagi remembers'), notes, p('Do not save passwords here.'), h('Voice'), box(tile('ear', named('You speak', pick([['en-IN', 'English (India)'], ['en-US', 'English (US)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi'], ['ta-IN', 'Tamil'], ['es-US', 'Spanish']], set.language, v => { set.language = v; }, 'Language you speak'))), tile('say', named('Voice', pick([['', 'Best on this phone'], ...voices.map(v => [v.id, v.name])], set.voice, v => { set.voice = v; say('Hello, I am Sagi.'); }, 'Voice'))), aloud, hey, link((() => { try { return N.taught() >= 3; } catch { return false; } })() ? 'Teach me your voice again' : 'Teach me your voice (better)', () => { sheet.close(); Panel.teach(); })), p('"Hey Sagi" works while Sagi is on the screen. The sound stays on this phone.'), p('For more voices, open the phone settings and search for "Text-to-speech".'), h('Look'), box(tile('look', named('Colors', pick([['', 'Same as phone'], ['light', 'Light'], ['dark', 'Dark']], set.look || '', v => { set.look = v; look(); }, 'Colors'))), moves), h('Sagi on my computer'), pc, h('AI'), ai, p('Sagi AI ' + N.version() + ' was created by Bhanu Vejendla. Free and open source.'));
+    s.replaceChildren(p('This is version ' + N.version() + '.'), h('On my desk'), box(link('Lock the keys while I am away' + (set.pin ? ': on' : ''), () => { sheet.close(); Panel.pin(); }), sw('cup', 'Remind me to stand up and drink water', set.care !== false, v => { set.care = v; S.save(); }), link('My week', () => { sheet.close(); Panel.week(); }), link('Save a backup', () => { sheet.close(); Panel.backup(); }), link('Bring back a backup', () => { sheet.close(); Panel.restore(); })), p('The backup goes to Downloads. It has your keys, looks and lists, but no chats, no PIN and no connection to your computer.'), h('You'), box(tile('user', input('What should Sagi call you?', set.name, v => { set.name = v.trim(); })), tile('pin', input('Your town, for the weather', set.town, v => { set.town = v.trim(); }))), h('What Sagi remembers'), notes, p('Do not save passwords here.'), h('Voice'), box(tile('ear', named('You speak', pick([['en-IN', 'English (India)'], ['en-US', 'English (US)'], ['te-IN', 'Telugu'], ['hi-IN', 'Hindi'], ['ta-IN', 'Tamil'], ['es-US', 'Spanish']], set.language, v => { set.language = v; }, 'Language you speak'))), tile('say', named('Voice', pick([['', 'Best on this phone'], ...voices.map(v => [v.id, v.name])], set.voice, v => { set.voice = v; say('Hello, I am Sagi.'); }, 'Voice'))), aloud, hey, link((() => { try { return N.taught() >= 3; } catch { return false; } })() ? 'Teach me your voice again' : 'Teach me your voice (better)', () => { sheet.close(); Panel.teach(); })), p('"Hey Sagi" works while Sagi is on the screen. The sound stays on this phone.'), p('For more voices, open the phone settings and search for "Text-to-speech".'), h('Look'), box(tile('look', named('Colors', pick([['', 'Same as phone'], ['light', 'Light'], ['dark', 'Dark']], set.look || '', v => { set.look = v; look(); }, 'Colors'))), moves), h('My computers'), pc, h('AI'), ai, p('Sagi AI ' + N.version() + ' was created by Bhanu Vejendla. Free and open source.'));
   },
 };
 // The camera looks for the code of Sagi on the computer. The pictures stay in the phone.
@@ -162,11 +231,12 @@ const eye = { on: false, stop() { this.on = false; this.s?.getTracks().forEach(t
 
 // ---- start
 Phone.on.model = v => { const was = model.ready; model = JSON.parse(v); if (sheet.name === 'settings') sheet.again?.(); else if (!sheet.name && !chat.m.length && !S.set.usePc) draw(); if (model.ready && !was) warm(); };
-Phone.on.wake = v => { if (v === 'talk') talk(); Link.sync(); if (!job && !chat.m.length) draw(); if (model.ready) warm(); };
+Phone.on.wake = v => { if (v === 'talk') talk(); if (S.set.key && Link.code !== 'code') Link.sync(); if (S.set.via === 'bt' && S.set.btAt) try { Hands.reconnect(); } catch { } if (!job && !chat.m.length) draw(); if (model.ready) warm(); };
 Phone.on.back = () => { if (!asked.hidden) return; if (talking) endTalk(); else if (sheet.name) sheet.close(); else if (chat.m.length) fresh(); else N.leave(); };
 const warm = () => { if (!job) N.warm(Agent.system(S.set)); }, size = () => { const t = $('t'); t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight) + 'px'; buttons(); };
 $('f').onsubmit = e => { e.preventDefault(); if (job) return stop(); const t = $('t').value; $('t').value = ''; size(); $('t').blur(); send(t); }; $('t').oninput = size;
 $('bNew').onclick = fresh; $('bChats').onclick = () => sheet.open('chats'); $('bList').onclick = () => sheet.open('list'); $('bSet').onclick = () => sheet.open('settings'); $('bDone').onclick = () => sheet.close(); $('note').onclick = () => note('');
 $('bPc').onclick = () => { S.set.usePc = !S.set.usePc; S.save(); buttons(); note(S.set.usePc ? 'Your computer answers now, with its bigger AI.' : 'Your phone answers now. It works without internet.'); if (!chat.m.length) draw(); };
 $('bMic').onclick = dictate; $('bTalk').onclick = () => talk(); $('tEnd').onclick = endTalk; $('tMid').onclick = () => { if (speaking) hush(); else if (job) stop(); else N.unlisten(); };
-document.documentElement.classList.toggle('moves', !S.set.calm); look(); model = JSON.parse(N.model()); draw(); S.ring(); N.started();
+Link.on(() => { buttons(); if (sheet.name === 'settings' && !eye.on) sheet.again?.(); });
+document.documentElement.classList.toggle('moves', !S.set.calm); look(); model = JSON.parse(N.model()); draw(); S.ring(); Link.begin(); N.started();

@@ -23,12 +23,13 @@ This is a test version. It is not on the Play Store.
 
 ## What it can do
 
-- **Any computer by Bluetooth** — the phone acts as a keyboard and mouse. Nothing to install on the computer. On a company laptop, ask IT first. Pair only a computer you control, and unpair it when you are done. See [SECURITY.md](SECURITY.md).
+- **Any computer by Bluetooth** — the phone acts as a keyboard, mouse, presentation clicker and gamepad. Nothing to install on the computer. Trackpad with left, right and middle click, double click, drag, scroll, pinch zoom, pointer speed and air mouse; a keyboard with navigation keys, shortcuts and sticky Ctrl, Shift, Alt or Win/Cmd. On a company laptop, ask IT first. Pair only a computer you control, and unpair it when you are done. See [SECURITY.md](SECURITY.md).
 - **Your own computer with [Sagi AI](https://github.com/Bhanu047/sagi-ai)** — over your Wi-Fi, with your real list of apps and shared chats. The link is off until you turn it on and scan the code.
 - **A sign for your desk** — Free, Busy, In a meeting, On a call, Away, At lunch or Gone for today.
 - **While you are away** — colleagues can leave a note, and a PIN can lock the keys. You choose which signs allow notes.
 - **Your day** — one thing for today, focus and breaks, to-do, notes, weather, news and your week as a chart.
-- **Your own keys** — names, pictures, colors, folders, and several steps in one key.
+- **Your own keys** — names, pictures, colors, folders, ready-made templates, and several steps in one key.
+- **Tools** — Bluetooth gamepad, presentation remote with volume-key clicker, voice typing, wake-on-LAN with a magic packet, air mouse, phone clipboard typing, and quick keys for copy, paste, app switch, lock, screenshot and desktop. With Sagi on the computer by Wi-Fi, Copy, Paste, Switch and Present ask Sagi to press those keys, and it has computer power keys and a command box for any request instead of screenshot and desktop.
 - **16 looks** — Sagi in 3D, Buddy, Face, Flip board, Robot, Cat, Dog, Jelly, Astro, Ghost, Dots, Mercury, Owl, Panda, Planet and Plant.
 
 ![Some of the looks](docs/deck-looks.webp)
@@ -40,9 +41,11 @@ This is a test version. It is not on the Play Store.
 - **"Hey Sagi"** is off until you turn it on. Teaching your voice takes four tries, and it has not been tested with many voices.
 - **On-device AI** (Qwen, about 1.3 GB) is a separate download. The keys and the desk sign work without it.
 
-## If Bluetooth drops
+## If the connection drops
 
-Forget the phone on the computer, forget the computer on the phone, then pair again. Do not keep an old pairing you no longer use.
+Sagi remembers your computer and connects again by itself when Wi-Fi or Bluetooth comes back. On Wi-Fi it finds Sagi on the same network, checks every few seconds and syncs when the computer answers. The state shows **Connected**, **Connecting**, **Reconnecting**, **Offline** or **New code needed**. On Bluetooth it tries again while Sagi is on the screen. The first connection still needs the QR code from Sagi on the computer.
+
+If it still does not connect, open **Computer** or the settings. The screen shows the computer name and address, and says what is wrong. If the code of Sagi on your computer is old, scan the new code. For Bluetooth, forget the phone on the computer, forget the computer on the phone, then pair again. Do not keep an old pairing you no longer use.
 
 ## Put it on your phone
 
