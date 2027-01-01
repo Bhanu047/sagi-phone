@@ -16,6 +16,9 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
+      # Runs on every push, also when the test job is skipped with "quick". No phone and no key needed, so it goes first.
+      - name: Plain-HTTP socket tests
+        run: tests/android.sh unit
       # The owner's own key. Without it the app is only for testing: later versions could not be installed over it, and the APK is not published.
       - id: build
         env: { K: '${{ secrets.ANDROID_KEY }}' }
@@ -29,9 +32,6 @@ jobs:
           echo "signed=$signed" >> "$GITHUB_OUTPUT"
           if [ "$signed" != yes ]; then echo "::error::The release needs the owner's key. Set the ANDROID_KEY secret, or build a debug APK locally."; exit 1; fi
           tests/android.sh; rm -f "$RUNNER_TEMP/key.p12"
-      # Runs on every push, also when the test job is skipped with "quick".
-      - name: Plain-HTTP socket tests
-        run: cd android && ./gradlew --no-daemon -q --console=plain testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with: { name: Sagi-Android, path: /tmp/apk/Sagi-Android.apk }
   test:

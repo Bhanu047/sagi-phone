@@ -35,7 +35,7 @@ final class Lan {
     static String[] http(String host, int port, String method, String path, byte[] body, Map<String, String> head, int wait) throws Exception {
         if (!isPrivate(host) || port < 1 || port > 65535 || wait < 1 || !path.matches("^(/|/p/(send|read))$") || !("GET".equals(method) || "POST".equals(method))) throw new IOException("no");
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(host, port), Math.min(wait, 6000)); s.setSoTimeout(Math.max(1, wait));
+            s.connect(new InetSocketAddress(host, port), Math.min(wait, 6000)); s.setSoTimeout(wait);
             StringBuilder q = new StringBuilder(method + " " + path + " HTTP/1.1\r\nHost: " + host + ":" + port + "\r\nConnection: close\r\n");
             if (head != null) for (Map.Entry<String, String> e : head.entrySet()) {
                 String k = e.getKey();

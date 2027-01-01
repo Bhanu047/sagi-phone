@@ -2,7 +2,6 @@ package com.bhanuvejendla.sagi;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -23,12 +22,12 @@ import org.junit.Test;
 
 /** Tests for the checked plain-HTTP socket that talks to Sagi on the owner's computer. Runs on the computer (JUnit), not on the phone. */
 public class LanTest {
-    private ServerSocket server; private Thread thread; private volatile boolean up; private int port;
+    private ServerSocket server; private volatile boolean up; private int port;
     private final AtomicReference<String> seen = new AtomicReference<>("");
 
     @Before public void start() throws Exception {
         server = new ServerSocket(0, 8, InetAddress.getLoopbackAddress()); port = server.getLocalPort(); up = true;
-        thread = new Thread(this::serve, "lan-test-server"); thread.setDaemon(true); thread.start();
+        Thread thread = new Thread(this::serve, "lan-test-server"); thread.setDaemon(true); thread.start();
     }
     @After public void stop() throws Exception { up = false; if (server != null) server.close(); }
 

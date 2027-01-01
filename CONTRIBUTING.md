@@ -18,7 +18,7 @@ Every push to `main` builds the APK on GitHub Actions and runs the test suite. W
 
 Local testing details are in `tests/` and `docs/android.md`.
 
-- **Socket unit tests:** `cd android && ./gradlew testDebugUnitTest` runs on the computer. They cover the plain-HTTP socket that talks to Sagi on the computer: private-address rules, header checks and chunked replies. GitHub runs them on every push.
+- **Socket unit tests:** `tests/android.sh unit` runs on the computer. They cover the plain-HTTP socket that talks to Sagi on the computer: private-address rules, header checks and chunked replies. GitHub runs them before the release build on every push.
 - **Signing key:** a release build needs the owner's key. Set `SAGI_KEY_FILE` and `SAGI_KEY_PASS`. Without them `assembleRelease` stops; it never uses the debug key. A debug build needs no key.
 
 ## How to help
