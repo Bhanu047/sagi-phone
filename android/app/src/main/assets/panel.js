@@ -508,7 +508,7 @@ const Panel = (() => {
   // On its face: silent and dark. The phone's own reminders can still ring.
   addEventListener('devicemotion', e => { const z = e.accelerationIncludingGravity?.z; if (!on || z == null) return; if (z < -7.5) { down = down || Date.now(); if (!quiet && Date.now() - down > 900) { quiet = true; hush(); if (talking) endTalk(); p.classList.add('quiet'); N.awake(false); } } else if (z > -3) { down = 0; if (quiet) { quiet = false; p.classList.remove('quiet'); N.awake(true); wake(); tell('I am back.'); } } });
   function show(v, n) {
-    on = v; dress(); p.hidden = !v; S.set.panel = v; S.save(); beat.forEach(clearInterval); beat = []; N.awake(v); N.full?.(v); if (!v) { hush(); look(); return draw(); } if (n && DECK[n]) { page = S.set.deck = n; S.save(); } N.bars(false); rest.hidden = read.hidden = ask.hidden = true; idle = Date.now(); says = ''; line.textContent = greet(); tick(); draw1(); look1(); beat = [setInterval(tick, 1000)];
+    on = v; dress(); p.hidden = !v; document.body.classList.toggle('deck', !!v); S.set.panel = v; S.save(); beat.forEach(clearInterval); beat = []; N.awake(v); N.full?.(v); if (!v) { hush(); look(); return draw(); } if (n && DECK[n]) { page = S.set.deck = n; S.save(); } N.bars(false); rest.hidden = read.hidden = ask.hidden = true; idle = Date.now(); says = ''; line.textContent = greet(); tick(); draw1(); look1(); beat = [setInterval(tick, 1000)];
     if (locked()) { rest.hidden = false; tick(); }
     if (!S.set.setup) setup(); else if (bt()) Hands.reconnect(); else if (S.set.key && !Link.online && Link.code !== 'code') Link.sync().then(draw1);
   }
