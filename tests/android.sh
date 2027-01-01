@@ -5,6 +5,7 @@ set -euo pipefail; cd "$(dirname "$0")/../android"; ENGINE=b12939; PC_SAGI=973cc
 g() { ./gradlew -q --console=plain "$@" > /tmp/g.log 2>&1 || { grep -vE "^warning|^\s*$" /tmp/g.log | grep -nE "error|Error|FAILED|What went|> " | sed -n 1,50p; tail -30 /tmp/g.log; exit 1; }; }
 # The socket unit tests need no phone, no key and no llama.cpp.
 if [ "${1:-}" = unit ]; then g testDebugUnitTest; echo "socket unit tests passed"; exit 0; fi
+# The release build runs after these tests pass.
 [ -d app/src/main/cpp/llama.cpp ] || git clone -q --depth 1 --branch $ENGINE https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
 T=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $T/sdkmanager --licenses > /dev/null 2>&1 || true; timeout 600 $T/sdkmanager 'cmake;3.31.6' > /dev/null 2>&1 < /dev/null; ls $ANDROID_HOME/cmake
 if [ "${1:-}" = test ]; then
