@@ -4,10 +4,11 @@ set -euo pipefail; cd "$(dirname "$0")/../android"; ENGINE=b12939; PC_SAGI=973cc
 [ -x gradlew ] || (mkdir -p /tmp/w && cd /tmp/w && touch settings.gradle && gradle -q wrapper --gradle-version 8.14.3 && cp -R gradlew gradle "$OLDPWD/")
 g() { ./gradlew -q --console=plain "$@" > /tmp/g.log 2>&1 || { grep -vE "^warning|^\s*$" /tmp/g.log | grep -nE "error|Error|FAILED|What went|> " | sed -n 1,50p; { L=$(grep -vE "^warning|^\s*$" /tmp/g.log | grep -E "error|Error|FAILED|What went|> " | sed -n 1,8p); [ -n "$L" ] || L=$(tail -20 /tmp/g.log); printf '%s\n' "$L" | sed 's/^/::error::/'; }; tail -30 /tmp/g.log; exit 1; }; }
 # The socket unit tests need no phone, no key and no llama.cpp.
+T=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $T/sdkmanager --licenses > /dev/null 2>&1 || true
 if [ "${1:-}" = unit ]; then g testDebugUnitTest; echo "socket unit tests passed"; exit 0; fi
 # The release build runs after these tests pass.
 [ -d app/src/main/cpp/llama.cpp ] || git clone -q --depth 1 --branch $ENGINE https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
-T=$ANDROID_HOME/cmdline-tools/latest/bin; (yes || true) | $T/sdkmanager --licenses > /dev/null 2>&1 || true; timeout 600 $T/sdkmanager 'cmake;3.31.6' > /dev/null 2>&1 < /dev/null; ls $ANDROID_HOME/cmake
+timeout 600 $T/sdkmanager 'cmake;3.31.6' > /dev/null 2>&1 < /dev/null; ls $ANDROID_HOME/cmake
 if [ "${1:-}" = test ]; then
   SAGI_ABI=x86_64 g assembleDebug; ls -la app/build/outputs/apk/debug/*.apk; unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/" | awk '{print $1,$4}'
   export ANDROID_AVD_HOME=/tmp/avd; mkdir -p $ANDROID_AVD_HOME; I="system-images;android-${ANDROID_TRY:-34};google_apis;x86_64"; (yes || true) | timeout 900 $T/sdkmanager "$I" emulator platform-tools > /dev/null 2>&1; echo "tools ready $(date +%T)"; echo no | $T/avdmanager -s create avd -f -n sagi -k "$I" -d pixel_7 > /dev/null; ls $ANDROID_AVD_HOME; df -h /tmp | tail -1; free -g | sed -n 2p
