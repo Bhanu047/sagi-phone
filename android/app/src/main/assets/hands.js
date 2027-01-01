@@ -2,7 +2,7 @@
 // The work laptop: this phone is its Bluetooth keyboard and mouse, so nothing is installed there. A keyboard can press, not read:
 // Sagi knows nothing about that computer, and every key goes there only because it was tapped here.
 const Hands = (() => {
-  const C = 1, H = 2, A = 4, G = 8, L = c => 4 + c.charCodeAt(0) - 97, watch1 = new Set(); let state = 'off', name = '', change = null;
+  const C = 1, H = 2, A = 4, G = 8, L = c => 4 + c.charCodeAt(0) - 97, watch1 = new Set(); let state = 'off', name = '', change = null, autoOff = false;
   const tell = k => { const s = k || state; change?.(s); for (const f of watch1) { try { f(s); } catch { } } };
   // Keys by name: Windows, and what differs on a Mac.
   const WIN = { copy: [C, L('c')], paste: [C, L('v')], cut: [C, L('x')], undo: [C, L('z')], redo: [C, L('y')], save: [C, L('s')], find: [C, L('f')], all: [C, L('a')], print: [C, L('p')], new: [C, L('n')], bold: [C, L('b')], bigger: [C, 46], smaller: [C, 45], newtab: [C, L('t')], closetab: [C, L('w')], reopen: [C | H, L('t')], nexttab: [C, 43], back: [A, 80], forward: [A, 79], reload: [C, L('r')], show: [0, 62], right: [0, 79], left: [0, 80], black: [0, L('b')], escape: [0, 41], slide: [C, L('m')], filter: [C | H, L('l')], sum: [A, 46], today: [C, 51], gofile: [C, L('p')], commands: [C | H, L('p')], findall: [C | H, L('f')], terminal: [C, 53], comment: [C, 56], format: [H | A, L('f')], reply: [C, L('r')], replyall: [C | H, L('r')], desktop: [G, L('d')], halfleft: [G, 80], halfright: [G, 79], windows: [G, 43], emoji: [G, 55], clipboard: [G, L('v')], enter: [0, 40], tab: [0, 43], backspace: [0, 42], lock: [G, L('l')], shot: [G | H, L('s')], run: [G, L('r')], space: [0, 44], up: [0, 82], down: [0, 81], home: [0, 74], end: [0, 77], page_up: [0, 75], page_down: [0, 78], pageup: [0, 75], pagedown: [0, 78], pgup: [0, 75], pgdn: [0, 78], delete: [0, 76], del: [0, 76], insert: [0, 73], switchapp: [A, 43], f1: [0, 58], f2: [0, 59], f3: [0, 60], f4: [0, 61], f5: [0, 62], f6: [0, 63], f7: [0, 64], f8: [0, 65], f9: [0, 66], f10: [0, 67], f11: [0, 68], f12: [0, 69] };
@@ -36,16 +36,17 @@ const Hands = (() => {
     if (m = /^press ([a-z0-9+_]+)$/.exec(l)) { const k = combo(m[1]); return k ? [[K(k)], 'Pressed.'] : [null, 'That key is not here.']; }
     return null;
   }
-  Phone.on.hands = v => { let a; try { a = JSON.parse(v); } catch { return; } if (a.s === 'shy') { tell('shy'); return; } state = a.s; name = a.name || (state === 'on' ? S.set.btName || 'laptop' : name); if (a.s === 'on' && a.at) { const changed = S.set.btAt !== a.at; S.set.btAt = a.at; if (changed || !S.set.btName) S.set.btName = a.name && a.name !== 'computer' ? String(a.name).slice(0, 40) : 'Computer'; S.set.via = 'bt'; S.save(); } tell(); };
-  const start = how => { try { N.hands(how || 'start', S.set.btAt || ''); } catch { state = 'none'; tell(); } };
+  Phone.on.hands = v => { let a; try { a = JSON.parse(v); } catch { return; } if (a.s === 'shy') { tell('shy'); return; } state = a.s; if (state === 'on') autoOff = false; name = a.name || (state === 'on' ? S.set.btName || 'laptop' : name); if (a.s === 'on' && a.at) { const changed = S.set.btAt !== a.at; S.set.btAt = a.at; if (changed || !S.set.btName) S.set.btName = a.name && a.name !== 'computer' ? String(a.name).slice(0, 40) : 'Computer'; S.set.via = 'bt'; S.save(); } tell(); };
+  const start = how => { if (how !== 'auto') autoOff = false; try { N.hands(how || 'start', S.set.btAt || ''); } catch { state = 'none'; tell(); } };
   return {
-    get on() { return S.set.via === 'bt'; }, get up() { return state === 'on'; }, get state() { return state; }, get name() { return name || S.set.btName || 'Computer'; }, get app() { return app(); }, set change(f) { change = f; }, on(f) { watch1.add(f); }, start, plan, CALL, have: n => !!combo(n),
+    get on() { return S.set.via === 'bt'; }, get up() { return state === 'on'; }, get state() { return state; }, get auto() { return !autoOff; }, get name() { return name || S.set.btName || 'Computer'; }, get app() { return app(); }, set change(f) { change = f; }, on(f) { watch1.add(f); }, start, plan, CALL, have: n => !!combo(n),
     get code() { return state === 'on' ? 'online' : state === 'wait' ? 'connecting' : state === 'ready' ? (S.set.btAt ? 'offline' : 'off') : state === 'none' || state === 'off' || state === 'no' || state === 'shy' ? 'blocked' : 'off'; },
     get remembered() { return S.set.btAt || ''; },
-    reconnect() { if (state !== 'on' && S.set.via === 'bt' && S.set.btAt) start('auto'); },
+    reconnect() { if (!autoOff && state !== 'on' && S.set.via === 'bt' && S.set.btAt) start('auto'); },
     rename(v) { S.set.btName = (v || '').trim().slice(0, 40) || 'Computer'; S.save(); },
-    find() { start('find'); }, stop() { try { N.hands('stop', ''); } catch { } name = ''; state = 'ready'; tell(); }, forget() { try { N.hands('forget', ''); } catch { } S.set.btAt = ''; S.set.btName = ''; S.save(); name = ''; state = 'ready'; tell(); }, mouse(x, y, b, w) { try { N.mouse(x | 0, y | 0, b | 0, w | 0); } catch { } }, zoom(w) { try { N.zoom(w | 0); } catch { } },
+    find() { start('find'); }, stop() { autoOff = true; try { N.hands('disconnect', ''); } catch { } state = 'ready'; tell(); }, forget() { autoOff = true; try { N.hands('forget', ''); } catch { } S.set.btAt = ''; S.set.btName = ''; S.save(); name = ''; state = 'ready'; tell(); }, mouse(x, y, b, w) { try { N.mouse(x | 0, y | 0, b | 0, w | 0); } catch { } }, zoom(w) { try { N.zoom(w | 0); } catch { } },
     game(b, x, y, z, r) { try { N.game(b | 0, x | 0, y | 0, z | 0, r | 0); } catch { } },
     words: () => ({ on: 'Connected over Bluetooth', wait: 'Connecting...', ready: 'Not connected. Tap to connect', off: 'Bluetooth is off. Tap to connect', no: 'Bluetooth is not allowed yet. Tap', none: 'This phone cannot be a keyboard' })[state] || 'Tap to connect',
     async press(n) { const k = combo(n); if (!k) throw Error('This computer has no key for that.'); await send([K(k)]); }, async say(s) { const p = plan(s); if (!p) return null; if (!p[0]) return p[1]; await send(p[0]); return p[1]; } };
+  Hands.on(() => { if (typeof homeLink === 'function') homeLink(); });
 })();

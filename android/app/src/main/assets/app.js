@@ -39,74 +39,89 @@ const Link = (() => {
   const AWAY = 'I cannot reach your computer. Is it on, with Sagi open, and on the same Wi-Fi?',
     COLD = 'This code does not work any more. Scan the new one in Sagi on your computer.',
     OUT = 30e3;
-  let busy = false, code = 'off', state = '', tries = 0, timer = 0, pending = null, began = false;
+  let busy = false, code = 'off', state = '', tries = 0, timer = 0, pending = null, began = false, gen = 0, paused = false;
   const keep = new Set(), name = () => S.set.pcName || 'My computer',
     host = () => { try { return new URL(S.set.pc).host; } catch { return S.set.pc || ''; } },
     notify = () => { for (const f of keep) { try { f(code); } catch { } } },
     set = (c, s) => { s = s || ''; const same = c === code && s === state; code = c; state = s; if (!same) notify(); },
-    arm = ms => { clearTimeout(timer); timer = 0; if (ms != null && S.set.key && S.set.pc && !document.hidden) timer = setTimeout(tick, ms); },
-    fail = e => { if (e.old) { tries = 0; arm(); set('code', e.message); } else { const ms = Math.min(OUT, 2000 * 2 ** Math.min(tries++, 4)); arm(ms); set(document.hidden ? 'offline' : 'reconnecting', e.message); } },
-    tick = () => { timer = 0; if (document.hidden || !S.set.key || !S.set.pc || code === 'code') return; sync(); },
-    wake = () => { if (document.hidden || !S.set.key || !S.set.pc || code === 'code') return; if (!busy && (code !== 'online' || !timer)) { if (code !== 'online') tries = 0; sync(); } },
-    see = () => { if (document.hidden) arm(); else wake(); };
+    blocked = () => document.hidden || paused,
+    arm = ms => { clearTimeout(timer); timer = 0; if (ms != null && S.set.key && S.set.pc && !blocked()) timer = setTimeout(tick, ms); },
+    fail = e => { if (!S.set.key || !S.set.pc) { set('off', ''); return; } if (e.old) { tries = 0; arm(); set('code', e.message); } else { const ms = Math.min(OUT, 2000 * 2 ** Math.min(tries++, 4)); arm(ms); set(blocked() ? 'offline' : 'reconnecting', e.message); } },
+    tick = () => { timer = 0; if (blocked() || !S.set.key || !S.set.pc || code === 'code') return; sync(); },
+    wake = () => { if (blocked() || !S.set.key || !S.set.pc || code === 'code') return; if (!busy && (code !== 'online' || !timer)) { if (code !== 'online') tries = 0; sync(); } },
+    see = () => { if (blocked()) arm(); else wake(); };
   function pair(s) {
     let u; try { u = new URL(s.trim()); } catch { return false; }
     const p = new URLSearchParams(u.hash.replace(/^#/, '')), k = /^[\w-]{16,40}$/.exec(p.get('k') || '')?.[0];
     if (u.protocol !== 'http:' || !k || !/^(10|127|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(u.hostname)) return false;
     const pc = 'http://' + u.hostname + ':' + (u.port || 8766), n = (p.get('n') || '').trim().slice(0, 40);
     Object.assign(S.set, { pc, key: k, pcName: n || (S.set.pc === pc && S.set.pcName) || 'My computer', synced: [], lastSync: 0 });
-    S.save(); tries = 0; arm(); set('connecting', 'Connecting to ' + name() + '...'); sync(); return true;
+    S.save(); gen++; busy = false; pending = null; paused = false; tries = 0; arm(); set('connecting', 'Connecting to ' + name() + '...'); sync(); return true;
   }
-  const post = async (p, b, t) => {
-    if (!S.set.pc || !S.set.key) throw Object.assign(Error(AWAY), { away: true });
-    try { return JSON.parse(await Phone.post(S.set.pc + p, b, { Origin: S.set.pc, 'X-Sagi-Key': S.set.key }, t)); }
+  const post = async (p, b, t, at = { pc: S.set.pc, key: S.set.key }) => {
+    if (!at.pc || !at.key) throw Object.assign(Error(AWAY), { away: true });
+    try { return JSON.parse(await Phone.post(at.pc + p, b, { Origin: at.pc, 'X-Sagi-Key': at.key }, t)); }
     catch (e) {
       if (e.message === '403') throw Object.assign(Error(COLD), { away: false, old: true });
       throw Object.assign(Error(AWAY), { away: true });
     }
   };
-  async function ask(b, first = 30, show, stop) {
+  async function ask(b, first = 30, show, stop, total = 0) {
+    const id = newId() + '0', my = gen, at = { pc: S.set.pc, key: S.set.key }, t0 = Date.now(); let n = 0, last = t0;
     try {
-      const id = newId() + '0', t0 = Date.now(); let n = 0; await post('/p/send', { text: '', ...b, id }, 6000);
-      for (;;) { const a = await post('/p/read', { id, n }, 32000); if (a.n > n) { n = a.n; show?.(a, id); } if (a.done) return a; if (!n && Date.now() - t0 > first * 1e3) throw Object.assign(Error(AWAY), { away: true }); if (stop?.()) throw Error('stopped'); }
-    } catch (e) { if (e.message !== 'stopped') { e.marked = true; fail(e); } throw e; }
+      await post('/p/send', { text: '', ...b, id }, 6000, at);
+      for (;;) {
+        if (my !== gen) throw Error('stopped');
+        const q0 = Date.now(), a = await post('/p/read', { id, n }, 32000, at);
+        if (my !== gen) throw Error('stopped');
+        const got = a.n > n, now = Date.now();
+        if (got) { n = a.n; last = now; show?.(a, id); }
+        if (a.done) return a;
+        if (total && now - t0 > total * 1e3) throw Object.assign(Error(AWAY), { away: true });
+        if (!n && now - t0 > first * 1e3) throw Object.assign(Error(AWAY), { away: true });
+        if (n && now - last > 90000) throw Object.assign(Error(AWAY), { away: true });
+        if (stop?.()) throw Error('stopped');
+        if (!got && now - q0 < 120) await new Promise(r => setTimeout(r, 300));
+      }
+    } catch (e) { if (e.message !== 'stopped' && my === gen) { e.marked = true; fail(e); } throw e; }
   }
   // Both sides send what changed since the last time. The newer copy of a chat wins; what one side deleted is deleted on the other.
   async function sync() {
     if (!S.set.key || !S.set.pc) { set('off', ''); return false; }
     if (busy) return pending;
+    const my = gen;
     busy = true; arm(); if (code !== 'online' && code !== 'reconnecting') set('connecting', 'Connecting to ' + name() + '...');
     const s = S.set, start = Date.now(), here = new Set(s.tasks.map(t => t.id));
     pending = (async () => {
       try {
-        const a = await ask({ kind: 'sync', text: JSON.stringify({ since: s.lastSync, dropped: Object.keys(s.dropped), chats: S.chats.filter(c => c.t > s.lastSync - 6e4).slice(0, 60).map(c => ({ id: c.id, title: c.title, t: c.t, m: c.m.slice(-60).map(m => ({ r: m.r, c: m.c, did: m.did || '' })) })), tasks: s.tasks.map(({ id, text, due, done }) => ({ id, text, due, done })), gone: s.synced.filter(i => !here.has(i)) }) }, 25);
-        if (!S.set.key) { set('off', ''); return false; }
+        const a = await ask({ kind: 'sync', text: JSON.stringify({ since: s.lastSync, dropped: Object.keys(s.dropped), chats: S.chats.filter(c => c.t > s.lastSync - 6e4).slice(0, 60).map(c => ({ id: c.id, title: c.title, t: c.t, m: c.m.slice(-60).map(m => ({ r: m.r, c: m.c, did: m.did || '' })) })), tasks: s.tasks.map(({ id, text, due, done }) => ({ id, text, due, done })), gone: s.synced.filter(i => !here.has(i)) }) }, 25, null, null, 45);
+        if (my !== gen || !S.set.key) { if (my === gen) set('off', ''); return false; }
         const b = JSON.parse(a.text); if (typeof b.name === 'string' && b.name.trim() && (!s.pcName || s.pcName === 'My computer')) s.pcName = b.name.trim().slice(0, 40);
         for (const c of b.chats || []) if ((S.chats.find(x => x.id === c.id)?.t || 0) < c.t) S.put(c); const g = new Set(b.dropped || []); S.lose(g); if (g.has(chat.id)) fresh();
         const added = s.tasks.filter(t => !here.has(t.id)); s.tasks = [...b.tasks, ...added]; s.synced = b.tasks.map(t => t.id); s.lastSync = Math.min(start, b.now); S.save(); S.ring(); tries = 0; set('online', 'Synced ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })); arm(25e3);
         if (!job && S.chats.find(c => c.id === chat.id)) { chat = S.chats.find(c => c.id === chat.id); draw(); }
         return true;
-      } catch (e) { if (!S.set.key) { set('off', ''); return false; } if (e.message !== 'stopped' && !e.marked) fail(Object.assign(Error(AWAY), { away: true })); return false; }
-      finally { busy = false; pending = null; sheet.again?.(); }
+      } catch (e) { if (my !== gen || !S.set.key) { if (my === gen) set('off', ''); return false; } if (e.message !== 'stopped' && !e.marked) fail(Object.assign(Error(AWAY), { away: true })); return false; }
+      finally { if (my === gen) { busy = false; pending = null; sheet.again?.(); } }
     })();
     return pending;
   }
   function begin() {
     if (began) return; began = true;
-    addEventListener('online', () => { if (S.set.key && S.set.pc && code !== 'code') { tries = 0; sync(); } });
+    addEventListener('online', () => { if (!blocked() && S.set.key && S.set.pc && code !== 'code') { tries = 0; sync(); } });
     addEventListener('focus', wake); document.addEventListener('visibilitychange', see);
     if (!S.set.key || !S.set.pc) { set('off', ''); return; }
     set('offline', 'Looking for ' + name() + '...'); sync();
   }
-  return { pair, ask, sync, begin,
+  return { pair, ask, sync, begin, pause() { paused = true; arm(); }, resume() { paused = false; wake(); },
     on(f) { keep.add(f); return () => keep.delete(f); },
     rename(v) { S.set.pcName = (v || '').trim().slice(0, 40) || 'My computer'; S.save(); notify(); },
     get state() { return state; }, set state(v) { set(code, v); }, get code() { return code; }, get online() { return code === 'online'; }, get name() { return name(); }, get address() { return host(); }, get label() { return Conn.of(code); },
-    forget() { arm(); tries = 0; Object.assign(S.set, { key: '', pc: '', pcName: '', usePc: false }); S.save(); set('off', ''); } };
+    forget() { gen++; busy = false; pending = null; arm(); tries = 0; Object.assign(S.set, { key: '', pc: '', pcName: '', usePc: false }); S.save(); set('off', ''); } };
 })();
 
 // ---- the look: the same as Sagi on the computer
-const IC = { wave: 'M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4', sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.400M18.4 5.6 17 7M7 17l-1.4 1.4', bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4', pen: 'M4 20l1-4L16.5 4.500a2 2 0 0 1 3 3L8 19z', news: 'M5 4h11v16H7a2 2 0 0 1-2-2zM16 9h3v9a2 2 0 0 1-2 2M8 8h5M8 12h5M8 16h3', user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20a7.5 7.5 0 0 1 15 0', pin: 'M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4', note: 'M6 4h12v16l-6-4-6 4z', ear: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3', say: 'M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6M18.5 6.500a8 8 0 0 1 0 11', pc: 'M4 5h16v11H4zM9 20h6M12 16v4', chip: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4', look: 'M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16', plus: 'M12 5v14M5 12h14', find: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 20 20', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', share: 'M12 15V4M8 7l4-4 4 4M5 12v8h14v-8', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', chat: 'M4 5h16v11H10l-5 4v-4H4z', clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2' };
+const IC = { wave: 'M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4', again: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', right: 'M9 5l7 7-7 7', sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.400M18.4 5.6 17 7M7 17l-1.4 1.4', bell: 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4', pen: 'M4 20l1-4L16.5 4.500a2 2 0 0 1 3 3L8 19z', news: 'M5 4h11v16H7a2 2 0 0 1-2-2zM16 9h3v9a2 2 0 0 1-2 2M8 8h5M8 12h5M8 16h3', user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20a7.5 7.5 0 0 1 15 0', pin: 'M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4', note: 'M6 4h12v16l-6-4-6 4z', ear: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3', say: 'M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6M18.5 6.500a8 8 0 0 1 0 11', pc: 'M4 5h16v11H4zM9 20h6M12 16v4', chip: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4', look: 'M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16', plus: 'M12 5v14M5 12h14', find: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5 20 20', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', share: 'M12 15V4M8 7l4-4 4 4M5 12v8h14v-8', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', chat: 'M4 5h16v11H10l-5 4v-4H4z', clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M12 8v4l3 2' };
 const icon = k => { const n = 'http://www.w3.org/2000/svg', s = document.createElementNS(n, 'svg'), p = document.createElementNS(n, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.dataset.k = k; p.setAttribute('d', IC[k]); s.append(p); return s; };
 const logo = () => { const i = mk('img', 'logo'); i.src = 'sagi-logo.webp'; i.alt = 'Sagi'; return i; };
 const dark = matchMedia('(prefers-color-scheme: dark)'), look = () => { const d = S.set.look ? S.set.look === 'dark' : dark.matches; document.documentElement.dataset.theme = d ? 'dark' : 'light'; N.bars(d); }; dark.onchange = look;
@@ -121,12 +136,35 @@ function getAI() {
   if (model.busy) { const p = mk('progress'); p.max = 1; p.value = model.part || 0; const b = mk('button', '', 'Pause'); b.onclick = () => N.pause(); d.append(p, mk('p', '', model.state + ' ' + Math.floor((model.part || 0) * 100) + '%'), b); }
   else { if (model.state) d.append(mk('p', '', model.state)); const b = mk('button', 'gold wide', model.part > 0 ? 'Go on' : "Download Sagi's AI"); b.onclick = () => N.download(); d.append(b); } return d;
 }
+function homeInfo() {
+  if (S.set.via === 'bt' && typeof Hands !== 'undefined') { const c = Hands.code; return { name: S.set.btName || Hands.name || 'Bluetooth computer', note: 'Bluetooth - ' + Conn.of(c), code: c }; }
+  if (S.set.key) { const c = Link.code; return { name: Link.name, note: 'Wi-Fi - ' + Conn.of(c) + (c === 'online' ? ' - ' + Link.address : ' - Tap to connect'), code: c }; }
+  return { name: 'No computer connected', note: 'Tap to pair with Sagi on your computer', code: 'off' };
+}
+function homeLink() {
+  const e = $('hLink'); if (!e) return; const i = homeInfo(); e.dataset.c = i.code; const b = e.querySelector('b'), s = e.querySelector('small'); if (b) b.textContent = i.name; if (s) s.textContent = i.note; e.setAttribute('aria-label', i.name + '. ' + i.note);
+}
+function homeMood() {
+  const e = document.querySelector('#m .hi.home'); if (!e) return;
+  const m = dictating || (talking && !job && !speaking) ? 'listening' : job ? 'thinking' : speaking ? 'speaking' : 'ready';
+  e.dataset.mood = m; const t = e.querySelector('.mood span'); if (t) t.textContent = { listening: 'Listening...', thinking: 'Thinking...', speaking: 'Speaking...', ready: 'Ready to help' }[m];
+}
 function draw() {
   const m = $('m'); m.textContent = '';
   if (!chat.m.length) {
-    const h = new Date().getHours(), d = mk('div', 'hi'); d.append(logo(), mk('h2', '', (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (S.set.name ? ', ' + S.set.name : '')));
-    const n = S.open().find(t => t.due > Date.now()), l = S.open().length; if (l) { const b = mk('button', 'next'); b.append(icon('bell'), mk('span', '', n ? n.text + ', ' + When.nice(n.due) : l + (l > 1 ? ' things' : ' thing') + ' on your list')); b.onclick = () => sheet.open('list'); d.append(b); }
-    if (!model.ready && !S.set.usePc) d.append(getAI()); else { const g = mk('div', 'cards'); for (const [k, t, s, f] of [['wave', 'Talk with Sagi', 'Just speak, like a phone call', () => talk()], ['bell', 'Remind me', 'At 5 to call Mom', () => put('Remind me ')], ['news', 'News today', 'The latest headlines', () => send('What is the news today?')], ['pen', 'Fix my message', 'Clear, friendly English', () => put('Fix the English in this message and keep it friendly: ')]]) { const b = mk('button', 'card'); b.append(icon(k), mk('b', '', t), mk('span', '', s)); b.onclick = f; g.append(b); } d.append(g); } m.append(d);
+    const h = new Date().getHours(), d = mk('div', 'hi home'), info = homeInfo(), nextT = S.open().find(t => t.due > Date.now()), open = S.open().length, last = S.chats[0];
+    const hero = mk('div', 'hero'), aura = mk('div', 'aura'); aura.setAttribute('aria-hidden', 'true'); aura.append(logo());
+    const mood = mk('p', 'mood'); mood.append(mk('i'), mk('span', '', 'Ready to help'));
+    hero.append(aura, mk('h2', '', (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening') + (S.set.name ? ', ' + S.set.name : '')), mood);
+    const lk = mk('button', 'hlink'), ls = mk('span'); lk.id = 'hLink'; lk.dataset.c = info.code; ls.append(mk('b', '', info.name), mk('small', '', info.note)); lk.append(mk('i', 'hdot'), icon('pc'), ls, icon('right')); lk.onclick = () => sheet.open('settings'); lk.setAttribute('aria-label', info.name + '. ' + info.note);
+    const q = mk('div', 'quick'); for (const [k, t, f] of [['wave', 'Talk', () => talk()], ['chat', 'Ask', () => $('t').focus()], ['pc', 'Control PC', () => Panel.show(true, 2)], ['sun', 'Work', () => Panel.show(true, 1)]]) { const b = mk('button'); b.append(icon(k), mk('span', '', t)); b.onclick = f; q.append(b); }
+    d.append(hero, lk, q); if (!model.ready && !S.set.usePc) d.append(getAI());
+    const sec = mk('div', 'sec'); const all = mk('button', '', 'Chats'); all.onclick = () => sheet.open('chats'); sec.append(mk('span', '', 'Recent'), all);
+    const rec = mk('div', 'recent'); let rows = 0;
+    if (open) { const b = mk('button'); b.append(icon(nextT ? 'bell' : 'list'), mk('span', '', nextT ? nextT.text : open + (open > 1 ? ' things' : ' thing') + ' on your list'), mk('small', '', nextT ? When.nice(nextT.due) : 'To-do')); b.onclick = () => sheet.open('list'); rec.append(b); rows++; }
+    if (last) { const b = mk('button'); b.append(icon('chat'), mk('span', '', last.title || 'Chat'), mk('small', '', When.nice(last.t))); b.onclick = () => { stop(); chat = last; draw(); }; rec.append(b); rows++; }
+    if (!rows) rec.append(mk('p', 'none2', 'Your reminders and recent chats will show here.'));
+    d.append(sec, rec); m.append(d); homeMood();
   }
   chat.m.forEach((x, i) => m.append(row(x, job?.id === chat.id && i === chat.m.length - 1))); m.scrollTop = 1e9; buttons();
 }
@@ -142,23 +180,23 @@ function stop() { hush(); if (job) { job.stopped = true; N.stop(); } }
 
 async function send(said, spoken) {
   const t = said.trim(); if (!t || job) return; hush(); note(''); if (!chat.title) chat.title = t.replace(/\n/g, ' ').slice(0, 60);
-  const c = chat; c.m.push({ r: 'user', c: t }); c.t = Date.now(); S.put(c); const before = c.m.slice(), msg = { r: 'assistant', c: '', did: '' }; c.m.push(msg); const j = job = { id: c.id, msg }; draw(); let out;
+  const c = chat; c.m.push({ r: 'user', c: t }); c.t = Date.now(); S.put(c); const before = c.m.slice(), msg = { r: 'assistant', c: '', did: '' }; c.m.push(msg); const j = job = { id: c.id, msg }; draw(); homeMood(); let out;
   const phone = () => { if (!model.ready) return { c: 'Please download the AI first, in the settings.' }; if (!model.awake) live('', 'Waking up...'); return Agent.answer(before, spoken, S, live); };
   try {
     const l = Agent.local(t, S); if (l) out = { c: l };
     else if (S.set.usePc && S.set.key) try { if (!(await Link.sync())) throw Object.assign(Error(Link.state || Link.label), { away: Link.code === 'offline' || Link.code === 'reconnecting' }); const a = await Link.ask({ text: t.slice(0, 8000), chat: c.id, make: true, title: c.title }, 90, (a, id) => { question(a.done ? null : a.ask, id); live(a.text, a.did); }, () => j.stopped); out = { c: a.text, did: a.did }; } catch (e) { if (!e.away || !model.ready) throw e; note('Your computer is not reachable, so your phone answers.'); out = await phone(); }
     else out = await phone();
   } catch (e) { out = j.stopped ? { c: msg.c, did: 'Stopped' } : { c: e.message === 'full' ? 'This chat is too long now. Please start a new one.' : e.message, did: '' }; }
-  question(null); job = null; if (S.set.dropped[c.id]) return; Object.assign(msg, { c: out.c, did: j.stopped ? 'Stopped' : out.did || '' }); c.t = Date.now(); S.put(c); if (chat.id === c.id) { chat = c; draw(); }
+  question(null); job = null; homeMood(); if (S.set.dropped[c.id]) return; Object.assign(msg, { c: out.c, did: j.stopped ? 'Stopped' : out.did || '' }); c.t = Date.now(); S.put(c); if (chat.id === c.id) { chat = c; draw(); }
   if ((spoken || S.set.speak) && !j.stopped) { const p = say(out.c); if (spoken) await p; } Link.sync();
 }
 const asked = $('ask'); function question(q, id) { asked.hidden = !q; if (!q) return; asked.dataset.q = q.q + ' ' + (q.rows || []).map(r => r.join(': ').slice(0, 400)).join('. '); $('aQ').textContent = q.q; $('aRows').textContent = (q.rows || []).map(r => r.join(': ')).join('\n'); $('aYes').textContent = q.yes || 'Yes'; const r = k => () => { asked.hidden = true; Link.ask({ kind: k, chat: id }).catch(() => {}); }; $('aYes').onclick = r('yes'); $('aNo').onclick = r('no'); }
 
 // ---- voice
-function say(s) { hush(); const k = ++say.n; speaking = k; const t = s.replace(/https?:\/\/\S+|[*_#`>]/g, ''), l = /[\u0c00-\u0c7f]/.test(t) ? 'te-IN' : /[\u0900-\u097f]/.test(t) ? 'hi-IN' : /[\u0b80-\u0bff]/.test(t) ? 'ta-IN' : 'en-US'; return Phone.say(t.replace(/\bSagi\b/g, 'Sah-ghee'), l === 'en-US' ? S.set.voice || l : l).catch(e => note(e.message)).finally(() => { if (speaking === k) speaking = 0; }); } say.n = 0;
-function hush() { if (speaking) { speaking = 0; N.hush(); } }
+function say(s) { hush(); const k = ++say.n; speaking = k; homeMood(); const t = s.replace(/https?:\/\/\S+|[*_#`>]/g, ''), l = /[\u0c00-\u0c7f]/.test(t) ? 'te-IN' : /[\u0900-\u097f]/.test(t) ? 'hi-IN' : /[\u0b80-\u0bff]/.test(t) ? 'ta-IN' : 'en-US'; return Phone.say(t.replace(/\bSagi\b/g, 'Sah-ghee'), l === 'en-US' ? S.set.voice || l : l).catch(e => note(e.message)).finally(() => { if (speaking === k) { speaking = 0; homeMood(); } }); } say.n = 0;
+function hush() { if (speaking) { speaking = 0; N.hush(); homeMood(); } }
 Phone.on.words = v => { $('heard').textContent = v; if (talking) $('tMe').textContent = v; }; Phone.on.level = v => $('orb').style.setProperty('--v', v);
-async function dictate() { if (dictating) return N.unlisten(); hush(); dictating = true; $('bMic').classList.add('on'); $('heard').textContent = 'Listening...'; $('heard').hidden = false; try { const s = await Phone.listen(S.set.language, 2000, true); if (s) { $('t').value = ($('t').value ? $('t').value + ' ' : '') + s; size(); } } catch (e) { note(e.message); } dictating = false; $('bMic').classList.remove('on'); $('heard').hidden = true; buttons(); }
+async function dictate() { if (dictating) return N.unlisten(); hush(); dictating = true; homeMood(); $('bMic').classList.add('on'); $('heard').textContent = 'Listening...'; $('heard').hidden = false; try { const s = await Phone.listen(S.set.language, 2000, true); if (s) { $('t').value = ($('t').value ? $('t').value + ' ' : '') + s; size(); } } catch (e) { note(e.message); } dictating = false; homeMood(); $('bMic').classList.remove('on'); $('heard').hidden = true; buttons(); }
 const BYE = /^(ok(ay)?[, ]+|thank(s| you)[, ]+)*(good ?)?(bye|by|buy|stop|goodbye)( bye)?[, ]*(s[ao]\w{0,3}g\w{0,3})?[.! ]*$/i;
 const YES = /^(?:(?:yes|yeah|yep|yup|ya|ok|okay|sure|fine|right|correct|confirm|perfect|alright|go ahead|do it|(?:save|send|add|open|delete|move|read|play|search|look)(?: (?:it|that|this|now))*|please|thank you|thanks|sagi|and|just|now|uh|um|avunu|sare|haan?|\u0c05\u0c35\u0c41\u0c28\u0c41|\u0c38\u0c30\u0c47|\u0939\u093e\u0901|\u0939\u093e\u0902)(?=$|\s) ?)+$/, NO = /^(?:uh |um |oh )*(?:no|nope|nah|don\'?t|do not|cancel|stop|never mind|not now|leave it|vaddu|nahi|nahin|\u0c35\u0c26\u0c4d\u0c26\u0c41|\u0928\u0939\u0940\u0902)\b/;
 const decide = s => { const t = s.toLowerCase().replace(/\u2019/g, "'").replace(/[.,!?;:\u0964-]+/g, ' ').replace(/\s+/g, ' ').trim(); if (!t || t.split(' ').length > 12) return null; if (NO.test(t)) return false; return YES.test(t) && !/^(?:please|thank you|thanks|sagi|and|just|now|uh|um| )+$/.test(t) ? true : null; };
@@ -175,10 +213,10 @@ async function talk(first) {
   while (talking) {
     st('Listening', 'Done talking'); let s = typeof first === 'string' ? first : ''; first = null; if (!s) try { s = await Phone.listen(S.set.language, 1400, false); } catch (e) { note(e.message); break; } $('orb').style.setProperty('--v', 0); if (!talking) break; if (!s) { if (++quiet > 1) break; continue; } quiet = 0; $('tMe').textContent = s; $('tSay').textContent = '';
     if (BYE.test(s)) { st('Goodbye', ''); await say('Bye' + (S.set.name ? ' ' + S.set.name : '') + '. Talk to you soon.'); break; }
-    st('Thinking', 'Interrupt'); const p = send(s, true); askAloud(p); const w = setInterval(() => { if (speaking) { $('tState').textContent = 'Speaking'; $('tSay').replaceChildren(rich(chat.m.at(-1)?.c || '')); } }, 200); await p; clearInterval(w);
+    st('Thinking', 'Interrupt'); homeMood(); const p = send(s, true); askAloud(p); const w = setInterval(() => { if (speaking) { $('tState').textContent = 'Speaking'; $('tSay').replaceChildren(rich(chat.m.at(-1)?.c || '')); } }, 200); await p; clearInterval(w);
   } endTalk();
 }
-function endTalk() { if (!talking) return; talking = false; $('talk').hidden = true; N.unlisten(); N.awake(false); stop(); }
+function endTalk() { if (!talking) return; talking = false; $('talk').hidden = true; N.unlisten(); N.awake(false); stop(); homeMood(); }
 
 // ---- chats, to-do list, settings
 const sheet = { name: '', again: null, open(n) { this.name = n; $('sTitle').textContent = { chats: 'Chats', list: 'To-do and reminders', settings: 'Settings' }[n]; PAGES[n](); $('sheet').hidden = false; $('s').scrollTop = 0; }, close() { eye.stop(); $('sheet').hidden = true; this.name = ''; this.again = null; S.save(); if (!job) draw(); } };
@@ -231,12 +269,13 @@ const eye = { on: false, stop() { this.on = false; this.s?.getTracks().forEach(t
 
 // ---- start
 Phone.on.model = v => { const was = model.ready; model = JSON.parse(v); if (sheet.name === 'settings') sheet.again?.(); else if (!sheet.name && !chat.m.length && !S.set.usePc) draw(); if (model.ready && !was) warm(); };
-Phone.on.wake = v => { if (v === 'talk') talk(); if (S.set.key && Link.code !== 'code') Link.sync(); if (S.set.via === 'bt' && S.set.btAt) try { Hands.reconnect(); } catch { } if (!job && !chat.m.length) draw(); if (model.ready) warm(); };
+Phone.on.sleep = () => Link.pause();
+Phone.on.wake = v => { if (v === 'talk') talk(); Link.resume(); if (S.set.via === 'bt' && S.set.btAt) try { Hands.reconnect(); } catch { } if (!job && !chat.m.length) draw(); if (model.ready) warm(); };
 Phone.on.back = () => { if (!asked.hidden) return; if (talking) endTalk(); else if (sheet.name) sheet.close(); else if (chat.m.length) fresh(); else N.leave(); };
 const warm = () => { if (!job) N.warm(Agent.system(S.set)); }, size = () => { const t = $('t'); t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight) + 'px'; buttons(); };
 $('f').onsubmit = e => { e.preventDefault(); if (job) return stop(); const t = $('t').value; $('t').value = ''; size(); $('t').blur(); send(t); }; $('t').oninput = size;
 $('bNew').onclick = fresh; $('bChats').onclick = () => sheet.open('chats'); $('bList').onclick = () => sheet.open('list'); $('bSet').onclick = () => sheet.open('settings'); $('bDone').onclick = () => sheet.close(); $('note').onclick = () => note('');
 $('bPc').onclick = () => { S.set.usePc = !S.set.usePc; S.save(); buttons(); note(S.set.usePc ? 'Your computer answers now, with its bigger AI.' : 'Your phone answers now. It works without internet.'); if (!chat.m.length) draw(); };
 $('bMic').onclick = dictate; $('bTalk').onclick = () => talk(); $('tEnd').onclick = endTalk; $('tMid').onclick = () => { if (speaking) hush(); else if (job) stop(); else N.unlisten(); };
-Link.on(() => { buttons(); if (sheet.name === 'settings' && !eye.on) sheet.again?.(); });
+Link.on(() => { buttons(); homeLink(); if (sheet.name === 'settings' && !eye.on) sheet.again?.(); });
 document.documentElement.classList.toggle('moves', !S.set.calm); look(); model = JSON.parse(N.model()); draw(); S.ring(); Link.begin(); N.started();

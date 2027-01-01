@@ -20,6 +20,12 @@ The app does not stop after 7 days. To get a newer version, install the new file
 
 Scan the code once. Sagi finds your computer on the same Wi-Fi and shows its address. Sagi remembers the computer, with its name and address, and connects again by itself after Wi-Fi drops. You can change the name in the settings. If Sagi on your computer says that the code is old, press **Scan a new code**.
 
+## The Home screen
+
+Open the chat from the deck to see Home. It shows Sagi in the middle, a greeting, and a small status: Ready, Listening, Thinking or Speaking. Below it are the computer link, four quick keys (Talk, Ask, Control PC and Work, which opens the Work page), and your next reminder and latest chat. Tap the computer link to open Settings.
+
+This is the first version of the new Home screen. More of the four-part layout will come later.
+
 ## Talk without touching
 
 Press and hold the Sagi icon and choose **Talk to Sagi**. You can drag it to the home screen.

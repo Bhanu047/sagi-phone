@@ -35,15 +35,18 @@ final class Hands extends BluetoothHidDevice.Callback implements BluetoothProfil
 
     private final Context ctx; private final Told told; private final BluetoothAdapter blue; private final ExecutorService line = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private volatile BluetoothHidDevice hid; private volatile BluetoothDevice pc; private volatile boolean ready;
+    private volatile BluetoothHidDevice hid; private volatile BluetoothDevice pc; private volatile boolean ready, closed, trying;
     private String last = ""; private boolean asked, want, active = true; private int tries;
     // Tries again after a break: 2, 4, 8, 16, then every 30 seconds, only while the app is on the screen.
-    private final Runnable retry = () -> { if (want && active && pc == null && on()) go(); };
+    private final Runnable retry = () -> { if (!closed && want && active && pc == null && on()) { trying = false; go(); } };
+    // Some phones accept connect() and then never send a callback. End that wait, so the next try can start.
+    private final Runnable timeout = () -> { if (!closed && pc == null && trying) { trying = false; say("ready", ""); again(); } };
     private final BroadcastReceiver radio = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
+            if (closed) return;
             int s = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
-            if (s == BluetoothAdapter.STATE_ON) { tries = 0; if (want && active) go(); }
-            else if (s == BluetoothAdapter.STATE_TURNING_OFF || s == BluetoothAdapter.STATE_OFF) { main.removeCallbacks(retry); pc = null; say("off", ""); }
+            if (s == BluetoothAdapter.STATE_ON) { tries = 0; if (want && active) { trying = false; go(); } }
+            else if (s == BluetoothAdapter.STATE_TURNING_OFF || s == BluetoothAdapter.STATE_OFF) { main.removeCallbacks(retry); main.removeCallbacks(timeout); trying = false; pc = null; say("off", ""); }
         }
     };
 
@@ -57,6 +60,8 @@ final class Hands extends BluetoothHidDevice.Callback implements BluetoothProfil
 
     /** Starts being a keyboard, and goes back to the computer from last time when its address is given. */
     synchronized void start(String address) {
+        if (closed) return;
+        if (address != null && !address.isEmpty() && !address.equals(last)) { trying = false; main.removeCallbacks(timeout); }
         if (address != null && !address.isEmpty()) last = address;
         want = !last.isEmpty(); active = true;
         if (blue == null) { say("none", ""); return; }
@@ -64,12 +69,13 @@ final class Hands extends BluetoothHidDevice.Callback implements BluetoothProfil
         go();
     }
     private void go() {
-        if (blue == null || !on()) return;
+        if (closed || blue == null || !on()) return;
         if (hid == null) { if (!asked) { asked = true; try { if (!blue.getProfileProxy(ctx, this, BluetoothProfile.HID_DEVICE)) { asked = false; say("none", ""); } } catch (Exception e) { asked = false; say("no", ""); } } return; }
-        if (!ready) register(); else if (pc == null) back(); else say("on", name(pc));
+        if (!ready) register(); else if (pc == null) { if (active) back(); } else say("on", name(pc));
     }
     /** The app is back on the screen: try the remembered computer now. */
     synchronized void resume() {
+        if (closed) return;
         active = true;
         if (!want || pc != null || !on()) return;
         tries = 0; main.removeCallbacks(retry); go();
@@ -77,32 +83,51 @@ final class Hands extends BluetoothHidDevice.Callback implements BluetoothProfil
     /** The app is not on the screen: do not wake the radio for retries. */
     synchronized void pause() { active = false; main.removeCallbacks(retry); }
     private void register() {
+        if (closed || hid == null) return;
         BluetoothHidDeviceAppSdpSettings s = new BluetoothHidDeviceAppSdpSettings("Sagi", "Sagi control deck", "Sagi", BluetoothHidDevice.SUBCLASS1_COMBO, MAP);
         try { if (!hid.registerApp(s, null, null, line, this)) say("none", ""); } catch (Exception e) { say("no", ""); }
     }
     private void back() {
         main.removeCallbacks(retry);
-        if (hid == null || !ready) return;
-        if (!want || !BluetoothAdapter.checkBluetoothAddress(last)) { say("ready", ""); return; }
-        if (!on()) { say("off", ""); return; }
+        if (closed || hid == null || !ready) return;
+        if (!want || !BluetoothAdapter.checkBluetoothAddress(last)) { trying = false; say("ready", ""); return; }
+        if (!on()) { trying = false; say("off", ""); return; }
+        if (trying) return;
+        trying = true;
         say("wait", "");
-        try { hid.connect(blue.getRemoteDevice(last)); } catch (Exception e) { say("ready", ""); again(); }
+        boolean ok;
+        try { ok = hid.connect(blue.getRemoteDevice(last)); }
+        catch (SecurityException e) { trying = false; want = false; say("no", ""); return; }
+        catch (Exception e) { ok = false; }
+        if (!ok) { trying = false; say("ready", ""); again(); return; }
+        main.removeCallbacks(timeout);
+        main.postDelayed(timeout, 9000);
     }
     private void again() {
         main.removeCallbacks(retry);
         if (!want || !active || pc != null || !on()) return;
         main.postDelayed(retry, Math.min(30000, 2000 << Math.min(tries++, 4)));
     }
-    @Override public void onServiceConnected(int p, BluetoothProfile x) { hid = (BluetoothHidDevice) x; try { register(); } catch (SecurityException e) { say("no", ""); } }
-    @Override public void onServiceDisconnected(int p) { hid = null; ready = false; pc = null; asked = false; say("off", ""); again(); }
-    @Override public void onAppStatusChanged(BluetoothDevice d, boolean r) { ready = r; if (r) { if (d != null && last.isEmpty()) last = d.getAddress(); if (d != null) want = true; if (pc == null) back(); } else { pc = null; say("off", ""); again(); } }
+    @Override public void onServiceConnected(int p, BluetoothProfile x) { if (closed) return; hid = (BluetoothHidDevice) x; try { register(); } catch (SecurityException e) { say("no", ""); } }
+    @Override public void onServiceDisconnected(int p) { if (closed) return; hid = null; ready = false; pc = null; asked = false; trying = false; main.removeCallbacks(timeout); say(on() ? "ready" : "off", ""); again(); }
+    @Override public void onAppStatusChanged(BluetoothDevice d, boolean r) {
+        if (closed) return;
+        ready = r;
+        if (r) { if (d != null && last.isEmpty()) last = d.getAddress(); if (d != null) want = true; if (pc == null && active) back(); }
+        else { pc = null; trying = false; main.removeCallbacks(timeout); say(on() ? "ready" : "off", ""); again(); }
+    }
     @Override public void onConnectionStateChanged(BluetoothDevice d, int s) {
-        if (s == BluetoothProfile.STATE_CONNECTED) { pc = d; last = d.getAddress(); want = true; tries = 0; main.removeCallbacks(retry); say("on", name(d)); }
-        else if (s == BluetoothProfile.STATE_DISCONNECTED && (pc == null || pc.equals(d))) { pc = null; say("ready", ""); again(); }
+        if (closed) return;
+        String at = d.getAddress();
+        if (s == BluetoothProfile.STATE_CONNECTED) {
+            if (!last.isEmpty() && !last.equalsIgnoreCase(at)) { try { hid.disconnect(d); } catch (Exception e) { } return; }
+            trying = false; main.removeCallbacks(timeout); main.removeCallbacks(retry); pc = d; last = at; want = true; tries = 0; say("on", name(d));
+        }
+        else if (s == BluetoothProfile.STATE_DISCONNECTED && (pc != null ? pc.equals(d) : (last.isEmpty() || last.equalsIgnoreCase(at)))) { trying = false; main.removeCallbacks(timeout); pc = null; say("ready", ""); again(); }
     }
     @Override public void onGetReport(BluetoothDevice d, byte type, byte id, int n) { BluetoothHidDevice h = hid; if (h != null) h.replyReport(d, type, id, new byte[id == 1 ? 8 : id == 2 ? 2 : id == 4 ? 6 : 4]); }
     private static String name(BluetoothDevice d) { String n = null; try { n = d.getName(); } catch (SecurityException e) { } return n == null ? "computer" : n; }
-    private void say(String s, String n) { try { told.state(new JSONObject().put("s", s).put("name", n).put("at", last).toString()); } catch (Exception e) { } }
+    private void say(String s, String n) { if (closed) return; try { told.state(new JSONObject().put("s", s).put("name", n).put("at", last).toString()); } catch (Exception e) { } }
 
     /** Steps, one after the other: ["k", modifiers, key], ["c", sound or music key], ["t", "text"], ["w", milliseconds]. */
     boolean play(String json) {
@@ -139,6 +164,19 @@ final class Hands extends BluetoothHidDevice.Callback implements BluetoothProfil
     void tap(int code) { if (pc != null) line.execute(() -> { try { key(0, code); } catch (InterruptedException e) { } }); }
     boolean up() { return pc != null; }
     private static byte clip(int v) { return (byte) Math.max(-127, Math.min(127, v)); }
-    void forget() { want = false; main.removeCallbacks(retry); BluetoothHidDevice h = hid; BluetoothDevice d = pc; last = ""; pc = null; if (h != null && d != null) { try { h.disconnect(d); } catch (Exception e) { } } say("ready", ""); }
-    void close() { want = false; main.removeCallbacks(retry); try { ctx.unregisterReceiver(radio); } catch (Exception e) { } BluetoothHidDevice h = hid; if (h != null) { try { h.unregisterApp(); } catch (Exception e) { } try { blue.closeProfileProxy(BluetoothProfile.HID_DEVICE, h); } catch (Exception e) { } } hid = null; pc = null; ready = false; asked = false; }
+    /** The owner pressed Disconnect: stop now, and wait for a new Connect. */
+    synchronized void disconnect() {
+        want = false; trying = false; tries = 0;
+        main.removeCallbacks(retry); main.removeCallbacks(timeout);
+        BluetoothHidDevice h = hid; BluetoothDevice d = pc; pc = null;
+        if (h != null && d != null) { try { h.disconnect(d); } catch (Exception e) { } }
+        say("ready", "");
+    }
+    void forget() {
+        want = false; trying = false; main.removeCallbacks(retry); main.removeCallbacks(timeout);
+        BluetoothHidDevice h = hid; BluetoothDevice d = pc; last = ""; pc = null;
+        if (h != null && d != null) { try { h.disconnect(d); } catch (Exception e) { } }
+        say("ready", "");
+    }
+    void close() { closed = true; want = false; trying = false; main.removeCallbacks(retry); main.removeCallbacks(timeout); try { ctx.unregisterReceiver(radio); } catch (Exception e) { } BluetoothHidDevice h = hid; if (h != null) { try { h.unregisterApp(); } catch (Exception e) { } try { blue.closeProfileProxy(BluetoothProfile.HID_DEVICE, h); } catch (Exception e) { } } hid = null; pc = null; ready = false; asked = false; }
 }

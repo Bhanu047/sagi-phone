@@ -25,6 +25,7 @@ This is a test version. It is not on the Play Store.
 
 - **Any computer by Bluetooth** — the phone acts as a keyboard, mouse, presentation clicker and gamepad. Nothing to install on the computer. Trackpad with left, right and middle click, double click, drag, scroll, pinch zoom, pointer speed and air mouse; a keyboard with navigation keys, shortcuts and sticky Ctrl, Shift, Alt or Win/Cmd. On a company laptop, ask IT first. Pair only a computer you control, and unpair it when you are done. See [SECURITY.md](SECURITY.md).
 - **Your own computer with [Sagi AI](https://github.com/Bhanu047/sagi-ai)** — over your Wi-Fi, with your real list of apps and shared chats. The link is off until you turn it on and scan the code.
+- **Home** — the first version of the new Home screen: Sagi in the middle, a live status, quick keys for Talk, Ask, Control PC and Work, the computer link, and your next reminder and latest chat.
 - **A sign for your desk** — Free, Busy, In a meeting, On a call, Away, At lunch or Gone for today.
 - **While you are away** — colleagues can leave a note, and a PIN can lock the keys. You choose which signs allow notes.
 - **Your day** — one thing for today, focus and breaks, to-do, notes, weather, news and your week as a chart.
