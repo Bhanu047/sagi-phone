@@ -2,7 +2,7 @@
 # Builds the Android app, tries it in a pretend phone with the real Qwen, and makes the install file. Runs on Linux (GitHub).
 set -euo pipefail; cd "$(dirname "$0")/../android"; ENGINE=b12939; PC_SAGI=973ccf6cb1662a26bba80d7ce3b7504664f1316a
 [ -x gradlew ] || (mkdir -p /tmp/w && cd /tmp/w && touch settings.gradle && gradle -q wrapper --gradle-version 8.14.3 && cp -R gradlew gradle "$OLDPWD/")
-g() { ./gradlew -q --console=plain "$@" > /tmp/g.log 2>&1 || { grep -vE "^warning|^\s*$" /tmp/g.log | grep -nE "error|Error|FAILED|What went|> " | sed -n 1,50p; tail -30 /tmp/g.log; exit 1; }; }
+g() { ./gradlew -q --console=plain "$@" > /tmp/g.log 2>&1 || { grep -vE "^warning|^\s*$" /tmp/g.log | grep -nE "error|Error|FAILED|What went|> " | sed -n 1,50p; { L=$(grep -vE "^warning|^\s*$" /tmp/g.log | grep -E "error|Error|FAILED|What went|> " | sed -n 1,8p); [ -n "$L" ] || L=$(tail -20 /tmp/g.log); printf '%s\n' "$L" | sed 's/^/::error::/'; }; tail -30 /tmp/g.log; exit 1; }; }
 # The socket unit tests need no phone, no key and no llama.cpp.
 if [ "${1:-}" = unit ]; then g testDebugUnitTest; echo "socket unit tests passed"; exit 0; fi
 # The release build runs after these tests pass.
